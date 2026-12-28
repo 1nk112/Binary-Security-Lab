@@ -1,0 +1,177 @@
+Windows PE GDB dry-run evidence (NOT Linux verification)
+========================================================
+Generated: 2026-12-28T22:03:46+08:00
+Host OS   : Windows-11-10.0.26300-SP0 (Windows build 26300)
+Python    : 3.14.6 (C:\Users\Yzm\AppData\Local\Python\pythoncore-3.14-64\python.exe)
+Repo root : D:\develop\dsh\PROGRAM\Binary-Security-Lab
+Command cwd: D:\develop\dsh\PROGRAM\Binary-Security-Lab
+
+Purpose: exercise the repository's GDB scripts against temporary Windows
+PE test builds of the same C sources, to check GDB command syntax, control
+flow, sentinel logic, and the failure-path exit code. This is NOT a Linux
+ELF or Linux ABI validation and must not be cited as one.
+
+Environment used for the dry run:
+  gdb   : D:\develop\dev c++\Dev-Cpp\TDM-GCC-64\bin\gdb.exe
+  target: C:\Users\Yzm\AppData\Local\Temp\bsl_stack_vuln_win.exe (temporary MinGW PE build of src/stack_overflow/vulnerable.c)
+  target: C:\Users\Yzm\AppData\Local\Temp\bsl_fmt_vuln_win.exe (temporary MinGW PE build of src/format_string/vulnerable.c)
+  The PE test binaries were built by the lab developer with TDM-GCC 9.2.0
+  for this dry run and are not shipped in the repository:
+    gcc -O0 -g -fno-omit-frame-pointer -fno-stack-protector -fno-pie \
+        src/stack_overflow/vulnerable.c -o %TEMP%\bsl_stack_vuln_win.exe
+    gcc -O0 -g -fno-omit-frame-pointer -fno-stack-protector -fno-pie \
+        src/format_string/vulnerable.c -o %TEMP%\bsl_fmt_vuln_win.exe
+  Both builds exited 0. A format PE variant with -fstack-protector-strong
+  -fPIE failed to start (0xc0000135, missing MinGW runtime DLL) and was not
+  used. The Linux targets are produced by `make all` and have a different
+  ABI/address layout.
+
+1. inspect_overflow.gdb on the Windows PE target
+-----------------------------------------------
+Command:
+  "D:\develop\dev c++\Dev-Cpp\TDM-GCC-64\bin\gdb.exe" -q -batch -x experiments\stack_overflow\gdb\inspect_overflow.gdb --args "C:\Users\Yzm\AppData\Local\Temp\bsl_stack_vuln_win.exe"
+
+Exit code: 0
+Key output (tail):
+
+r10            0x0                 0
+r11            0x246               582
+r12            0x10                16
+r13            0xc81570            13112688
+r14            0x0                 0
+r15            0x0                 0
+rip            0x401654            0x401654 <handle_input+92>
+eflags         0x10202             [ IF RF ]
+cs             0x33                51
+ss             0x2b                43
+ds             0x2b                43
+es             0x2b                43
+fs             0x53                83
+gs             0x2b                43
+
+=== [stack_overflow] backtrace (frame #1 should be 0x4242424242424242) ===
+#0  0x0000000000401654 in handle_input () at src/stack_overflow/vulnerable.c:61
+#1  0x4242424242424242 in ?? ()
+Backtrace stopped: previous frame inner to this frame (corrupt stack?)
+
+=== [stack_overflow] overwritten stack: name (A*64), saved RBP (A*8), saved RIP (B*8) ===
+0x68fde0:	0x4141414141414141	0x4141414141414141
+0x68fdf0:	0x4141414141414141	0x4141414141414141
+0x68fe00:	0x4141414141414141	0x4141414141414141
+0x68fe10:	0x4141414141414141	0x4141414141414141
+0x68fe20:	0x4141414141414141	0x4242424242424242
+saved-RIP slot [0x68fe28] = 0x4242424242424242
+=== GDB_EVIDENCE_OK: stack_overflow ===
+
+2. inspect_frame.gdb on the Windows PE target
+---------------------------------------------
+Command:
+  "D:\develop\dev c++\Dev-Cpp\TDM-GCC-64\bin\gdb.exe" -q -batch -x experiments\stack_overflow\gdb\inspect_frame.gdb --args "C:\Users\Yzm\AppData\Local\Temp\bsl_stack_vuln_win.exe"
+
+Exit code: 0
+Key output (tail):
+
+
+=== [stack_overflow] stop 2: printf called from handle_input ===
+Breakpoint 2 at 0x40157e: printf. (2 locations)
+Enter your name: 
+Thread 1 hit Breakpoint 2, printf (__format=0x40a053 "Hello, %s!\n") at D:/develop/dev c++/Dev-Cpp/TDM-GCC-64/x86_64-w64-mingw32/include/stdio.h:351
+351	  __builtin_va_list __local_argv; __builtin_va_start( __local_argv, __format );
+#0  printf (__format=0x40a053 "Hello, %s!\n") at D:/develop/dev c++/Dev-Cpp/TDM-GCC-64/x86_64-w64-mingw32/include/stdio.h:351
+#1  0x0000000000401649 in handle_input () at src/stack_overflow/vulnerable.c:60
+#2  0x0000000000401682 in main () at src/stack_overflow/vulnerable.c:66
+#1  0x0000000000401649 in handle_input () at src/stack_overflow/vulnerable.c:60
+60	    printf("Hello, %s!\n", name);
+
+=== [stack_overflow] handle_input frame at the printf call ===
+$1 = 0x68fe20
+$2 = 0x68fde0
+$3 = 0x40
+$4 = 0x48
+--- stack from name through saved RBP and saved RIP ---
+0x68fde0:	0x00000a6563696c41	0x0000000000000000
+0x68fdf0:	0x0000000000c50000	0x00007ff8f3edda30
+0x68fe00:	0x0000000000000000	0x0000000000401690
+0x68fe10:	0x0000000000000000	0x0000000000000000
+0x68fe20:	0x000000000068fe50	0x0000000000401682
+0x68fe30:	0x00007ff8f3edda30	0x0000000000000001
+--- first 16 bytes of name ---
+0x68fde0:	0x41	0x6c	0x69	0x63	0x65	0x0a	0x00	0x00
+0x68fde8:	0x00	0x00	0x00	0x00	0x00	0x00	0x00	0x00
+--- name as a C string (read() did not append a NUL byte) ---
+0x68fde0:	"Alice\n"
+=== GDB_EVIDENCE_OK: stack_frame ===
+
+3. inspect_vprintf.gdb on the Windows PE target (expected ABI mismatch)
+-----------------------------------------------------------------------
+Command:
+  "D:\develop\dev c++\Dev-Cpp\TDM-GCC-64\bin\gdb.exe" -q -batch -x experiments\format_string\gdb\inspect_vprintf.gdb --args "C:\Users\Yzm\AppData\Local\Temp\bsl_fmt_vuln_win.exe"
+
+Exit code: 1
+Key output (tail):
+
+=== [format_string] stop 2: inside vprintf ===
+Breakpoint 2 at 0x401560: file D:/develop/dev c++/Dev-Cpp/TDM-GCC-64/x86_64-w64-mingw32/include/stdio.h, line 397.
+
+Thread 1 hit Breakpoint 2, vprintf (__format=0x401 <error: Cannot access memory at address 0x401>, __local_argv=0x0) at D:/develop/dev c++/Dev-Cpp/TDM-GCC-64/x86_64-w64-mingw32/include/stdio.h:397
+397	{
+#0  vprintf (__format=0x401 <error: Cannot access memory at address 0x401>, __local_argv=0x0) at D:/develop/dev c++/Dev-Cpp/TDM-GCC-64/x86_64-w64-mingw32/include/stdio.h:397
+#1  0x00000000004015c7 in show_banner (fmt=0x68fd50 "Hello from the format-string lab!") at src/format_string/vulnerable.c:42
+#2  0x0000000000401689 in main () at src/format_string/vulnerable.c:64
+--- vprintf argument 1: format string pointer ($rdi) ---
+$1 = 0xcb15f0
+0xcb15f0:	"0", <incomplete sequence \313>
+#1  0x00000000004015c7 in show_banner (fmt=0x68fd50 "Hello from the format-string lab!") at src/format_string/vulnerable.c:42
+42	    vprintf(fmt, ap); /* Deliberate vulnerability: fmt is attacker-controlled. */
+
+=== [format_string] show_banner frame: fmt and va_list ===
+--- show_banner's fmt argument ---
+$2 = 0x68fd50
+--- ap (x86-64 SysV va_list) ---
+ap = 0x68fd38 "0�@"
+$3 = (va_list) 0x68fd38 "0�@"
+experiments/format_string/gdb/inspect_vprintf.gdb:62: Error in sourced command file:
+Attempt to extract a component of a value that is not a structure.
+
+4. Supporting disassembly: the Windows PE crash point is the retq
+----------------------------------------------------------------
+Command:
+  "D:\develop\dev c++\Dev-Cpp\TDM-GCC-64\bin\gdb.exe" -q -batch -ex "disassemble handle_input" --args "C:\Users\Yzm\AppData\Local\Temp\bsl_stack_vuln_win.exe"
+
+Exit code: 0
+Key output (tail):
+
+   0x0000000000401644 <+76>:	callq  0x401560 <printf>
+   0x0000000000401649 <+81>:	jmp    0x40164f <handle_input+87>
+   0x000000000040164b <+83>:	nop
+   0x000000000040164c <+84>:	jmp    0x40164f <handle_input+87>
+   0x000000000040164e <+86>:	nop
+   0x000000000040164f <+87>:	add    $0x60,%rsp
+   0x0000000000401653 <+91>:	pop    %rbp
+   0x0000000000401654 <+92>:	retq   
+End of assembler dump.
+
+5. Outcome summary
+------------------
+- inspect_overflow.gdb: exit 0, sentinel PASS on the Windows PE target.
+- inspect_frame.gdb: exit 0, sentinel PASS on the Windows PE target.
+- inspect_vprintf.gdb: exit 1; stops at show_banner/vprintf, then fails at ap[0].gp_offset
+  because Windows x64 va_list is a pointer, not the SysV register-save-area structure.
+  Windows-ABI outcome: expected failure (observed).
+- The failure-path exit code of the sentinel scripts is `quit 1`; a separate generic
+  smoke test confirmed GDB returns exit status 1 for it. The FAIL sentinel branches
+  of the two stack scripts were not separately triggered on Windows.
+
+6. Scope and limitations
+------------------------
+- These are Windows PE results only. Linux uses the SysV x86-64 ABI, libc/GDB
+  symbol resolution, PIE loading, and pwntools; none of that was executed here.
+- No Linux ELF was built, disassembled, or executed on Windows; no checksec
+  protection matrix, exploit, fixed-target run, or Linux GDB sentinel is claimed.
+- exploit.py / check_fixed.py were not executed on Windows (there are no Linux
+  targets there). The lab developer checked their --help and missing-pwntools
+  paths only; the full runs remain pending Linux execution.
+- The format-string GDB script's Linux-specific va_list check cannot be validated
+  on Windows and remains pending Linux execution.
+- The Windows dry run is supplementary; the authoritative Linux evidence must come
+  from scripts/verify_linux.sh (or GitHub Actions) in reports/evidence/linux/.

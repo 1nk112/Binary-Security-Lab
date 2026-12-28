@@ -1,0 +1,26 @@
+# Build outputs
+build/
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.pytest_cache/
+.venv/
+venv/
+
+# Crash dumps / debug artifacts
+core
+core.*
+*.core
+vgcore.*
+
+# Local tooling
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# OS / editor temp files
+*.swp
+*~

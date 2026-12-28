@@ -1,0 +1,60 @@
+name: Lab Verification
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows-tool:
+    name: Windows / ELFScope tests
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run ELFScope unit tests
+        shell: pwsh
+        run: |
+          $env:PYTHONPATH = "tools"
+          python -m unittest discover -s tests -v
+
+  linux-lab:
+    name: Ubuntu / build + exploits + GDB
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Linux build and debugging tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential gdb binutils
+
+      - name: Install pwntools into .venv
+        run: |
+          python3 -m venv .venv
+          .venv/bin/python -m pip install --upgrade pip
+          .venv/bin/python -m pip install -r requirements.txt
+
+      - name: Run full verification harness
+        run: bash scripts/verify_linux.sh
+
+      - name: Upload verification evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-verification-evidence
+          path: reports/evidence/
+          if-no-files-found: warn

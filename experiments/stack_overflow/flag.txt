@@ -1,0 +1,1 @@
+FLAG{stack_overflow_lab_local_only}

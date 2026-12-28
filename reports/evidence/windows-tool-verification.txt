@@ -1,0 +1,243 @@
+ELFScope Windows tool verification evidence
+===========================================
+Generated: 2026-12-28T22:03:43+08:00
+Host OS   : Windows-11-10.0.26300-SP0 (Windows build 26300)
+Python    : 3.14.6 (C:\Users\Yzm\AppData\Local\Python\pythoncore-3.14-64\python.exe)
+Repo root : D:\develop\dsh\PROGRAM\Binary-Security-Lab
+Command cwd: D:\develop\dsh\PROGRAM\Binary-Security-Lab
+
+Scope: ELFScope (pure Python, no third-party packages) on Windows.
+This file does NOT verify Linux C targets, their protections, the exploits,
+or the Linux GDB scripts. Those remain pending Linux execution.
+Local ELF samples used below live outside this repository; they were read
+only and are not redistributed. They are real samples, not synthetic fixtures.
+
+1. Unit tests
+-------------
+Command: py -3 -m unittest discover -s tests -v
+Exit code: 0
+
+test_compare_markdown (test_elfscope.TestCLI.test_compare_markdown) ... ok
+test_compare_text_and_json (test_elfscope.TestCLI.test_compare_text_and_json) ... ok
+test_info_json (test_elfscope.TestCLI.test_info_json) ... ok
+test_info_text_and_markdown (test_elfscope.TestCLI.test_info_text_and_markdown) ... ok
+test_inventory_json_markdown_and_text (test_elfscope.TestCLI.test_inventory_json_markdown_and_text) ... ok
+test_inventory_single_file_semantics (test_elfscope.TestCLI.test_inventory_single_file_semantics) ... ok
+test_launcher_script_entrypoint (test_elfscope.TestCLI.test_launcher_script_entrypoint) ... ok
+test_launcher_script_version (test_elfscope.TestCLI.test_launcher_script_version) ... ok
+test_missing_file_returns_1 (test_elfscope.TestCLI.test_missing_file_returns_1) ... ok
+test_missing_inventory_root_returns_1 (test_elfscope.TestCLI.test_missing_inventory_root_returns_1) ... ok
+test_security_text_markdown_and_json (test_elfscope.TestCLI.test_security_text_markdown_and_json) ... ok
+test_describe_is_json_serialisable (test_elfscope.TestELFParser.test_describe_is_json_serialisable) ... ok
+test_dynamic_entries (test_elfscope.TestELFParser.test_dynamic_entries) ... ok
+test_elf32_big_endian (test_elfscope.TestELFParser.test_elf32_big_endian) ... ok
+test_elf32_little_endian (test_elfscope.TestELFParser.test_elf32_little_endian) ... ok
+test_elf64_pie_header_and_metadata (test_elfscope.TestELFParser.test_elf64_pie_header_and_metadata) ... ok
+test_exec_weak_fixture_statuses (test_elfscope.TestELFParser.test_exec_weak_fixture_statuses) ... ok
+test_healthy_exec_full_protections (test_elfscope.TestELFParser.test_healthy_exec_full_protections) ... ok
+test_missing_gnu_stack_reports_unknown_nx (test_elfscope.TestELFParser.test_missing_gnu_stack_reports_unknown_nx) ... ok
+test_pie_flag_and_interpreter_variants (test_elfscope.TestELFParser.test_pie_flag_and_interpreter_variants) ... ok
+test_program_headers_and_load_mapping (test_elfscope.TestELFParser.test_program_headers_and_load_mapping) ... ok
+test_rpath_runpath_and_textrel (test_elfscope.TestELFParser.test_rpath_runpath_and_textrel) ... ok
+test_sections_names_types_and_links (test_elfscope.TestELFParser.test_sections_names_types_and_links) ... ok
+test_selected_symbols (test_elfscope.TestELFParser.test_selected_symbols) ... ok
+test_shared_object_stripped (test_elfscope.TestELFParser.test_shared_object_stripped) ... ok
+test_symbol_tables (test_elfscope.TestELFParser.test_symbol_tables) ... ok
+test_bad_class_is_rejected (test_elfscope.TestErrors.test_bad_class_is_rejected) ... ok
+test_bad_endianness_is_rejected (test_elfscope.TestErrors.test_bad_endianness_is_rejected) ... ok
+test_inventory_handles_corrupt_elf (test_elfscope.TestErrors.test_inventory_handles_corrupt_elf) ... ok
+test_looks_like_elf (test_elfscope.TestErrors.test_looks_like_elf) ... ok
+test_missing_file (test_elfscope.TestErrors.test_missing_file) ... ok
+test_non_elf_is_rejected (test_elfscope.TestErrors.test_non_elf_is_rejected) ... ok
+test_section_table_outside_file (test_elfscope.TestErrors.test_section_table_outside_file) ... ok
+test_too_small_is_rejected (test_elfscope.TestErrors.test_too_small_is_rejected) ... ok
+test_truncated_program_header_table (test_elfscope.TestErrors.test_truncated_program_header_table) ... ok
+
+----------------------------------------------------------------------
+Ran 35 tests in 0.674s
+
+OK
+
+Result: all 35 tests passed (see the unittest summary above).
+
+2. Real-sample inventory (read-only)
+------------------------------------
+Command form: py -3 tools\run_elfscope.py inventory <path> --format json
+The JSON was parsed and summarized; summaries below are derived from
+the actual command output, with no manual editing of counts.
+
+- chall (file, `D:\develop\PWN\chall`): exit 0, ELF count 1, skipped non-ELF 0, errors 0.
+  Classification: ELF64/ET_EXEC/EM_X86_64 x1.
+- hello (file, `D:\develop\internship-study\day01\hello`): exit 0, ELF count 1, skipped non-ELF 0, errors 0.
+  Classification: ELF64/ET_DYN/EM_X86_64 x1.
+- asyncq (dir, `D:\develop\PWN\asyncq_work\asyncq`): exit 0, ELF count 3, skipped non-ELF 1, errors 0.
+  Classification: ELF64/ET_DYN/EM_X86_64 x3.
+- BadElevator (dir, `D:\develop\PWN\BadElevator`): exit 0, ELF count 3, skipped non-ELF 0, errors 0.
+  Classification: ELF64/ET_DYN/EM_X86_64 x3.
+- rtl8139 firmware (dir, `D:\develop\PWN\ccb\rtl8139`): exit 0, ELF count 12, skipped non-ELF 93, errors 0.
+  Classification: ELF32/ET_EXEC/EM_PPC x2; ELF32/ET_EXEC/EM_SPARC x1; ELF32/ET_EXEC/EM_UNKNOWN(0xf) x1; ELF64/ET_DYN/EM_S390 x2; ELF64/ET_DYN/EM_X86_64 x3; ELF64/ET_EXEC/EM_RISCV x1; ELF64/ET_EXEC/EM_UNKNOWN(0x2b) x1; ELF64/ET_EXEC/EM_UNKNOWN(0x9026) x1.
+
+Notes: the rtl8139 scan includes ELF32 objects classified as EM_PPC and
+EM_SPARC along with ELF64 S390/RISC-V images, which exercises real
+32-bit parsing on non-x86-64 samples. The EM_SPARC object was separately
+parsed as big-endian (see section 4). asyncq's scan skipped 1 file that
+did not start with the ELF magic.
+
+3. Real-sample security matrix (markdown CLI output)
+-----------------------------------------------------
+Command:
+  py -3 tools\run_elfscope.py security <five files> --format markdown
+
+Exit code: 0
+
+# ELFScope security summary
+
+| File | PIE | NX | Canary | RELRO | FORTIFY | Stripped |
+|---|---|---|---|---|---|---|
+| `D:\develop\PWN\chall` | disabled | enabled | disabled | partial | disabled | no |
+| `D:\develop\internship-study\day01\hello` | enabled | enabled | disabled | full | disabled | no |
+| `D:\develop\PWN\asyncq_work\asyncq\asyncq` | enabled | enabled | enabled | full | enabled | yes |
+| `D:\develop\PWN\asyncq_work\asyncq\libc.so.6` | enabled | enabled | enabled | partial | enabled | yes |
+| `D:\develop\PWN\BadElevator\chall` | enabled | enabled | enabled | partial | disabled | no |
+
+## Evidence
+
+### `D:\develop\PWN\chall`
+
+- **PIE**: `disabled` — e_type is ET_EXEC
+- **NX**: `enabled` — PT_GNU_STACK lacks PF_X
+- **Stack Canary**: `disabled` — no __stack_chk_fail/__stack_chk_guard symbol found
+- **RELRO**: `partial` — PT_GNU_RELRO without BIND_NOW
+- **FORTIFY**: `disabled` — no __*_chk symbols found (heuristic)
+- **Stripped**: `no` — SHT_SYMTAB section present
+- **BIND_NOW**: `no` — lazy binding (no BIND_NOW)
+- **Executable stack**: `no` — PT_GNU_STACK lacks PF_X
+- **RPATH**: `none` — DT_RPATH absent
+- **RUNPATH**: `none` — DT_RUNPATH absent
+- **TEXTREL**: `disabled` — no text relocations
+- **W+X segment**: `none` — no W+X PT_LOAD segment
+
+### `D:\develop\internship-study\day01\hello`
+
+- **PIE**: `enabled` — ET_DYN + PT_INTERP + DF_1_PIE
+- **NX**: `enabled` — PT_GNU_STACK lacks PF_X
+- **Stack Canary**: `disabled` — no __stack_chk_fail/__stack_chk_guard symbol found
+- **RELRO**: `full` — PT_GNU_RELRO + BIND_NOW
+- **FORTIFY**: `disabled` — no __*_chk symbols found (heuristic)
+- **Stripped**: `no` — SHT_SYMTAB section present
+- **BIND_NOW**: `yes` — DT_BIND_NOW/DT_FLAGS NOW present
+- **Executable stack**: `no` — PT_GNU_STACK lacks PF_X
+- **RPATH**: `none` — DT_RPATH absent
+- **RUNPATH**: `none` — DT_RUNPATH absent
+- **TEXTREL**: `disabled` — no text relocations
+- **W+X segment**: `none` — no W+X PT_LOAD segment
+
+### `D:\develop\PWN\asyncq_work\asyncq\asyncq`
+
+- **PIE**: `enabled` — ET_DYN + PT_INTERP + DF_1_PIE
+- **NX**: `enabled` — PT_GNU_STACK lacks PF_X
+- **Stack Canary**: `enabled` — symbols: __stack_chk_fail
+- **RELRO**: `full` — PT_GNU_RELRO + BIND_NOW
+- **FORTIFY**: `enabled` — fortified symbols: __printf_chk
+- **Stripped**: `yes` — no SHT_SYMTAB section
+- **BIND_NOW**: `yes` — DT_BIND_NOW/DT_FLAGS NOW present
+- **Executable stack**: `no` — PT_GNU_STACK lacks PF_X
+- **RPATH**: `none` — DT_RPATH absent
+- **RUNPATH**: `none` — DT_RUNPATH absent
+- **TEXTREL**: `disabled` — no text relocations
+- **W+X segment**: `none` — no W+X PT_LOAD segment
+
+### `D:\develop\PWN\asyncq_work\asyncq\libc.so.6`
+
+- **PIE**: `enabled` — ET_DYN + PT_INTERP
+- **NX**: `enabled` — PT_GNU_STACK lacks PF_X
+- **Stack Canary**: `enabled` — symbols: __stack_chk_fail
+- **RELRO**: `partial` — PT_GNU_RELRO without BIND_NOW
+- **FORTIFY**: `enabled` — fortified symbols: __asprintf_chk, __confstr_chk, __dprintf_chk, __explicit_bzero_chk, __fdelt_chk, __fgets_chk, __fgets_unlocked_chk, __fgetws_chk, __fgetws_unlocked_chk, __fprintf_chk, __fread_chk, __fread_unlocked_chk, ... (+67 more)
+- **Stripped**: `yes` — no SHT_SYMTAB section
+- **BIND_NOW**: `no` — lazy binding (no BIND_NOW)
+- **Executable stack**: `no` — PT_GNU_STACK lacks PF_X
+- **RPATH**: `none` — DT_RPATH absent
+- **RUNPATH**: `none` — DT_RUNPATH absent
+- **TEXTREL**: `disabled` — no text relocations
+- **W+X segment**: `none` — no W+X PT_LOAD segment
+
+### `D:\develop\PWN\BadElevator\chall`
+
+- **PIE**: `enabled` — ET_DYN + PT_INTERP + DF_1_PIE
+- **NX**: `enabled` — PT_GNU_STACK lacks PF_X
+- **Stack Canary**: `enabled` — symbols: __stack_chk_fail
+- **RELRO**: `partial` — PT_GNU_RELRO without BIND_NOW
+- **FORTIFY**: `disabled` — no __*_chk symbols found (heuristic)
+- **Stripped**: `no` — SHT_SYMTAB section present
+- **BIND_NOW**: `no` — lazy binding (no BIND_NOW)
+- **Executable stack**: `no` — PT_GNU_STACK lacks PF_X
+- **RPATH**: `none` — DT_RPATH absent
+- **RUNPATH**: `none` — DT_RUNPATH absent
+- **TEXTREL**: `disabled` — no text relocations
+- **W+X segment**: `none` — no W+X PT_LOAD segment
+
+Note: libc.so.6 is an ET_DYN object with PT_INTERP in these samples, so the
+tool's PIE rule reports enabled; the tool README explains the ET_DYN rule.
+
+4. Real 32-bit big-endian ELF: info (excerpt)
+--------------------------------------------
+Command: py -3 tools\run_elfscope.py info "D:\develop\PWN\ccb\rtl8139\pc-bios\openbios-sparc32"
+
+Exit code: 0
+Output excerpt (first 35 lines):
+
+=== ELFScope report ===
+File        : D:\develop\PWN\ccb\rtl8139\pc-bios\openbios-sparc32
+Size        : 382080 bytes
+SHA-256     : 4c298179e2bb46ac1afc2894c8ee762955afbe5f6f8864898af62ca1c2038f4b
+Class       : ELF32 (big-endian, 32-bit)
+Type        : ET_EXEC
+Machine     : EM_SPARC
+Entry       : 0xffd00000
+Interpreter : (none)
+Build ID    : (none)
+Compiler    : (no .comment)
+Stripped    : yes
+
+--- Security checks ---
+  PIE             : disabled (e_type is ET_EXEC)
+  NX              : disabled (PT_GNU_STACK has PF_X)
+  Stack Canary    : disabled (no __stack_chk_fail/__stack_chk_guard symbol found)
+  RELRO           : none     (no PT_GNU_RELRO segment)
+  FORTIFY         : disabled (no __*_chk symbols found (heuristic))
+  Stripped        : yes      (no SHT_SYMTAB section)
+  BIND_NOW        : no       (lazy binding (no BIND_NOW))
+  Executable stack: yes      (PT_GNU_STACK has PF_X)
+  RPATH           : none     (DT_RPATH absent)
+  RUNPATH         : none     (DT_RUNPATH absent)
+  TEXTREL         : disabled (no text relocations)
+  W+X segment     : present  (1 PT_LOAD segment(s) with W+X)
+
+--- Program headers ---
+Idx  Type          Perm  Offset  Vaddr       Filesz   Memsz    Align
+---  ------------  ----  ------  ----------  -------  -------  -----
+0    PT_LOAD       rwx   0x78    0xffd00000  0x5d2ac  0xcf000  0x8  
+1    PT_GNU_STACK  rwx   0x0     0x0         0x0      0x0      0x10 
+
+--- Section headers ---
+Idx  Name             Type                     Flags  Addr        Offset   Size     Lk  Inf  Al   Ent
+
+The command completed with exit 0; no parser traceback. The full output
+also contains section/symbol/dynamic tables and was truncated here only
+for readability.
+
+5. What this verifies / what remains pending
+--------------------------------------------
+Verified on Windows (actual runs): the ELFScope unit suite (35 tests),
+its CLI against real ELF32/ELF64, little/big-endian samples, JSON output,
+markdown security output, and text info output.
+
+Still pending (Linux): compiling the five C targets, actual protection
+matrix from build artifacts, stack/format exploitation, fixed-target
+negative controls, GDB scripts on Linux ELF, and the final RESULT: PASS.
+No Linux result is claimed or implied by this file. See
+MANUAL_VERIFICATION.md for the manual Linux steps and CI for automation.
+
+Source of this record: commands executed on the Windows host above;
+evidence generated from their captured output.

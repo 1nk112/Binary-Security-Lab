@@ -1,0 +1,64 @@
+Windows TDM-GCC syntax-only checks (NOT a Linux build)
+=====================================================
+Generated: 2026-12-28T22:07:12+08:00
+Host OS : Windows-11-10.0.26300-SP0 (Windows build 26300)
+Compiler: gcc.exe (tdm64-1) 9.2.0 (D:\develop\dev c++\Dev-Cpp\TDM-GCC-64\bin\gcc.exe)
+Repo root: D:\develop\dsh\PROGRAM\Binary-Security-Lab
+Command cwd: D:\develop\dsh\PROGRAM\Binary-Security-Lab
+
+Scope
+-----
+These checks compile no object code and no executable. They only parse/type-check
+the C sources with flags equivalent to the Makefile's compile-time (not link-time)
+flags, under the Windows MinGW target. They are NOT a Linux build and say nothing
+about Linux ABI, produced ELF, runtime behavior, or the exploit results.
+
+Commands and actual results
+---------------------------
+All commands used -Wall -Wextra and -fsyntax-only. Each command exited 0 with no
+diagnostics on stdout/stderr. The checks were executed in the order shown.
+
+1) stack vulnerable: src/stack_overflow/vulnerable.c
+   gcc -Wall -Wextra -O0 -g -fno-omit-frame-pointer -fno-stack-protector \
+       -fno-pie -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0 -fsyntax-only \
+       src/stack_overflow/vulnerable.c
+   exit 0; no diagnostics.
+
+2) stack fixed: src/stack_overflow/fixed.c
+   gcc -Wall -Wextra -O2 -g -fstack-protector-strong -fPIE \
+       -fstack-clash-protection -D_FORTIFY_SOURCE=2 -Wformat=2 \
+       -Werror=format-security -fsyntax-only src/stack_overflow/fixed.c
+   exit 0; no diagnostics.
+
+3) format vulnerable: src/format_string/vulnerable.c
+   gcc -Wall -Wextra -O0 -g -fno-omit-frame-pointer -fstack-protector-strong \
+       -fPIE -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0 -fsyntax-only \
+       src/format_string/vulnerable.c
+   exit 0; no diagnostics.
+
+4) format fixed: src/format_string/fixed.c
+   gcc -Wall -Wextra -O2 -g -fstack-protector-strong -fPIE \
+       -fstack-clash-protection -D_FORTIFY_SOURCE=2 -Wformat=2 \
+       -Werror=format-security -fsyntax-only src/format_string/fixed.c
+   exit 0; no diagnostics.
+
+5) memory layout demo: src/memory_layout/layout_demo.c
+   gcc -Wall -Wextra -O0 -g -fno-omit-frame-pointer -fno-stack-protector \
+       -fno-pie -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0 -fsyntax-only \
+       src/memory_layout/layout_demo.c
+   exit 0; no diagnostics.
+
+Interpretation and limits
+-------------------------
+- This verifies the five C sources parse and pass the active warning flags on
+  TDM-GCC 9.2.0. It is a build-hygiene check only.
+- Link-time options in the Makefile (-no-pie, -pie, -Wl,-z,execstack, etc.) are
+  Linux GNU ld options and are NOT tested by these commands. The actual targets
+  must be built on Linux with `make clean all`.
+- The format-vulnerable source's FORTIFY guard was compiled with
+  -D_FORTIFY_SOURCE=0 as intended; that does not test glibc runtime behavior.
+- The fixed sources' FORTIFY runtime behavior and `_chk` symbol generation remain
+  pending the Linux build.
+- The separate Windows PE GDB dry run (windows-gdb-pe-dryrun.txt) used TDM-GCC
+  -O0 builds without the hardening flags, solely to exercise GDB command/control
+  flow. It is also not Linux verification.

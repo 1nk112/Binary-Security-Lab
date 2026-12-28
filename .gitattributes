@@ -1,0 +1,8 @@
+# Keep shell scripts and source LF even on Windows checkouts, so WSL/Linux
+# can execute scripts without CRLF failures.
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary
+*.gif binary
+*.pdf binary
