@@ -17,6 +17,8 @@
 
 > **Linux 动态验证已完成。** WSL2 Ubuntu 24.04 在重启 Windows 后恢复（2026-12-29）；在仓库根目录实际运行 `bash scripts/verify_linux.sh`，结果为 **`RESULT: PASS (26 checks passed, 0 failed)`**。证据：[reports/evidence/linux/summary.txt](reports/evidence/linux/summary.txt) 及同目录 00–15 步骤日志。
 
+**GitHub 仓库（私有）**：<https://github.com/1nk112/Binary-Security-Lab>。2026-12-29 已推送 `main`；针对首次推送（`efdb2bd`）实际运行了 GitHub Actions：`Lab Verification` run [52470602066](https://github.com/1nk112/Binary-Security-Lab/actions/runs/52470602066) 的 `windows-tool` 与 `linux-lab` 两个 job 均为 success。
+
 | 范围 | 状态 | 证据 |
 |---|---|---|
 | ELFScope 单元测试（Windows 11 + Python 3.14.6） | **35 个测试全部通过** | [`reports/evidence/windows-tool-verification.txt`](reports/evidence/windows-tool-verification.txt) |
@@ -30,7 +32,7 @@
 | Linux GDB sentinel（3 个脚本） | **全部通过**：`GDB_EVIDENCE_OK: stack_overflow` / `stack_frame` / `format_string` | [`13-gdb-stack-overflow.log`](reports/evidence/linux/13-gdb-stack-overflow.log)、[`14`](reports/evidence/linux/14-gdb-stack-frame.log)、[`15`](reports/evidence/linux/15-gdb-format.log) |
 | 汇总 | **26 checks passed, 0 failed**（2026-12-29T06:49:36Z） | [`reports/evidence/linux/summary.txt`](reports/evidence/linux/summary.txt) |
 | 截图 / PNG | **尚未采集**：`screenshots/` 仅有说明文档，没有伪造截图 | [`screenshots/README.md`](screenshots/README.md) |
-| GitHub Actions CI | 已编写，**未在 GitHub 上实际运行** | [`.github/workflows/ci.yml`](.github/workflows/ci.yml) |
+| GitHub Actions CI | **已实际运行并通过**（2026-12-29）：run [52470602066](https://github.com/1nk112/Binary-Security-Lab/actions/runs/52470602066)，`windows-tool` 与 `linux-lab` 均 success；`linux-verification-evidence` artifact 已上传 | [`.github/workflows/ci.yml`](.github/workflows/ci.yml) |
 
 **Windows 上未执行** `exploit.py` / `check_fixed.py` 的完整路径（没有 Linux 目标）；Windows PE GDB 烟雾测试只是补充性的控制流检查，**不是 Linux 验证**。Linux 的权威结果是上面的 `reports/evidence/linux/`。
 
@@ -42,6 +44,7 @@
 - **GDB**：saved-RIP 槽读到 `0x4242424242424242`，`$rip` 停在 `ret`（`0x4012b2`，而非 `0x4242...`），`bt #1` 为 `0x4242...`；`$rbp - &name = 0x40`、`$rbp + 8 - &name = 0x48`；`vprintf` 的 `va_list` 第一个变参等于 `&g_authorized`。
 - **内存布局**：`08-memory-layout.log` 记录了一次实际运行（`code 0x401216`、`heap 0x2c7192a0`、`stack 0x7ffda1e14484` 等）；ASLR 使每次运行不同，`verify_linux.sh` 只跑了一次，多轮 ASLR 观察可按实验 README 手动进行。
 - **Linux 实测时发现并修复的脚本问题**：`scripts/env_check.sh` 与 `scripts/setup_linux.sh` 原先用 `pwn.__version__` 检查 pwntools；在 pwntools 4.15.1 中版本属性位于 `pwnlib.__version__`，导致误报“NOT IMPORTABLE”。已修复并重新运行，最终证据来自修复后的运行。`notes/week05` 的示例命令也同步修正。
+- **GitHub Actions CI**：首次运行（run `52470602066`，commit `efdb2bd`）两个 job 均完成且 conclusion=success；`linux-lab` 实际执行了 `bash scripts/verify_linux.sh` 并上传 `linux-verification-evidence` artifact。CI 是在 `ubuntu-latest` runner 上的独立复核，不替代本机 WSL 证据。
 
 ### 重新运行 / 复现
 
@@ -52,7 +55,7 @@ bash scripts/verify_linux.sh     # 生成 reports/evidence/linux/*.log 与 summa
 cat reports/evidence/linux/summary.txt
 ```
 
-`setup_linux.sh` 只在需要时重新安装依赖；`verify_linux.sh` 会自动优先使用 `.venv/bin/python`。2026-12-29 的运行环境与完整步骤见 [`MANUAL_VERIFICATION.md`](MANUAL_VERIFICATION.md)；Windows 机器现在可以运行 ELFScope 测试，但不能运行这些 Linux C 目标。若需要在 GitHub 上再次验证，推送后 `.github/workflows/ci.yml` 的 `linux-lab` job 会运行同样的一键脚本。
+`setup_linux.sh` 只在需要时重新安装依赖；`verify_linux.sh` 会自动优先使用 `.venv/bin/python`。2026-12-29 的运行环境与完整步骤见 [`MANUAL_VERIFICATION.md`](MANUAL_VERIFICATION.md)；Windows 机器现在可以运行 ELFScope 测试，但不能运行这些 Linux C 目标。GitHub Actions 已于 2026-12-29 实际运行并通过（run `52470602066`）；后续每次推送到 `main` 会自动触发 `.github/workflows/ci.yml` 的 `windows-tool` 和 `linux-lab`。
 
 > 当前无管理员权限的 WSL 故障排查记录见 `MANUAL_VERIFICATION.md` 第 1 节；2026-12-29 的恢复方式是重启 Windows，随后 `wsl --status` / `wsl -l -v` / Ubuntu 命令恢复正常。
 
@@ -180,7 +183,7 @@ Binary-Security-Lab/
 │       └── linux/                 # 2026-12-29 实跑生成的 00–15 日志与 summary.txt
 ├── notes/                         # 8 周笔记、Day 01、研究日志、阅读清单
 ├── screenshots/README.md          # 证据/截图规范；目前无 PNG
-└── .github/workflows/ci.yml       # Windows unittest + Linux verify CI（未在 GitHub 运行）
+└── .github/workflows/ci.yml       # Windows unittest + Linux verify CI（2026-12-29 已实际运行通过）
 ```
 
 > 证据必须以真实终端日志为准；不要伪造截图或结果。当前 `reports/evidence/linux/` 已存在，`screenshots/` 仍只有说明。
@@ -228,7 +231,7 @@ Binary-Security-Lab/
 
 ## 已知限制与诚实记录
 
-- **仍需注意的证据边界**：`screenshots/` 还没有 PNG；GitHub Actions 尚未在 GitHub 上实际运行（只提供了可推送的 workflow）；`verify_linux.sh` 只做一次内存布局运行，重复 ASLR 观察需按实验 README 手动进行。
+- **仍需注意的证据边界**：`screenshots/` 还没有 PNG；`verify_linux.sh` 只做一次内存布局运行，重复 ASLR 观察需按实验 README 手动进行；GitHub Actions 已运行通过，但它是 `ubuntu-latest` 上的独立复核，不能替代本机 WSL 证据。
 - **修复版验证的边界**：`check_fixed.py` 用与原 exploit 相同的 payload 做负向检查，证明“给定 payload 在给定目标/环境下没有成功”，不证明不存在其他漏洞；代码审查和更广泛测试仍然必要。
 - **平台相关**：格式化字符串 payload 混用 positional/non-positional 格式说明符；`$` 是 POSIX 扩展，POSIX 规定这种混用行为未定义；该 payload 依赖 **glibc x86-64** 的具体行为，不是可移植写法。`%hn` 依赖 `unsigned long *` 与 `short *` 的表示差异（x86-64 小端）。Linux 实测成功不等同于可移植性保证。
 - **FORTIFY 配置**：`format_string/vulnerable` 的 FORTIFY 关闭是教学所需；不要把这个配置用于真实项目。

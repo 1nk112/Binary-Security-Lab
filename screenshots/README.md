@@ -151,7 +151,7 @@ readelf -h build/stack_overflow/vulnerable 2>&1 | tee reports/evidence/manual/re
 
 - **本机 WSL 验证已于 2026-12-29 实际完成**，主证据是 `reports/evidence/linux/` 下的文本日志；不要因此伪造 Linux 截图或日志。若以后本机环境不可用、需要其它环境复核：
   - Windows 侧的 ELFScope 测试/CLI 证据（`reports/evidence/windows-tool-verification.txt`），以及 MinGW PE 目标上的 GDB 干跑记录（`reports/evidence/windows-gdb-pe-dryrun.txt`，非 Linux 验证）；
-  - 在 GitHub Actions 的 `linux-lab` job 中运行 `scripts/verify_linux.sh`，下载 `linux-verification-evidence` artifact（这是真实 Ubuntu runner 的证据，但应注明“CI”，不能冒充本机 WSL 证据；**本仓库的 CI 尚未在 GitHub 上实际运行**）；
+  - 在 GitHub Actions 的 `linux-lab` job 中运行 `scripts/verify_linux.sh`，下载 `linux-verification-evidence` artifact（这是真实 Ubuntu runner 的证据，但应注明“CI”，不能冒充本机 WSL 证据；**本仓库的 CI 已于 2026-12-29 实际运行通过**：run `52470602066`，artifact 内 `summary.txt` 记录 26/0）；
   - 在另一台 Ubuntu 24.04 机器上克隆仓库后按 `MANUAL_VERIFICATION.md` 执行，截图注明环境。
 - 学术/报告写作中应诚实区分“本机 WSL 执行”“CI 执行”“Windows 补充证据”；三者的环境与证据范围不同。
 - 本目录可以保持为空，这本身就是如实状态；等有真实截图需要时再补采集与登记。

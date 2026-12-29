@@ -238,7 +238,7 @@ readelf -sW build/stack_overflow/fixed | grep -E '__stack_chk|__printf_chk|__fge
 - 全部实验对象都在本仓库内，以本地进程运行；不针对真实服务、第三方软件或他人机器。
 - `stack_overflow/vulnerable` 的可执行栈/无 PIE/无 Canary 是为教学刻意关闭的保护，不得用于生产。
 - 本地 flag 是教学占位符；拿到 shell 只用于验证控制流，不含提权、持久化、横向移动或外传。
-- 报告和笔记中不伪造运行结果；核心“预期”已由 2026-12-29 的 Linux 证据核对；未执行的扩展（多次 ASLR 对照、变体构建、PNG 截图、GitHub Actions 远程运行）仍明确标注为未执行。
+- 报告和笔记中不伪造运行结果；核心“预期”已由 2026-12-29 的 Linux 证据核对；未执行的扩展（多次 ASLR 对照、变体构建、PNG 截图）仍明确标注为未执行；GitHub Actions 已于 2026-12-29 实际运行通过。
 
 ## 9. 自测题
 
@@ -340,4 +340,4 @@ cat reports/evidence/linux/summary.txt
 5. 用可复现的对照验证修复；
 6. 清楚说明边界、局限和待验证项。
 
-Linux 动态验证与证据回填已于 2026-12-29 完成：`RESULT: PASS (26 checks passed, 0 failed)`，保护矩阵、两个 Exploit、两个修复版负向检查与三个 GDB sentinel 均已实测。仍应保持的诚实边界是：**一次运行**的结果不等同于所有环境；负向检查只证明给定 payload 未成功；Windows PE 证据只是补充；截图 PNG 与 GitHub Actions 远程运行尚未完成。后续回归请用新的 `reports/evidence/linux/` 日志替换旧结果，不要用推测替代实测。
+Linux 动态验证与证据回填已于 2026-12-29 完成：`RESULT: PASS (26 checks passed, 0 failed)`，保护矩阵、两个 Exploit、两个修复版负向检查与三个 GDB sentinel 均已实测。GitHub Actions 也已实际运行通过（run `52470602066`，两个 job success，CI artifact 内 summary 为 26/0；独立 `ubuntu-latest` runner，不替代本机 WSL 证据）。仍应保持的诚实边界是：**一次运行**的结果不等同于所有环境；负向检查只证明给定 payload 未成功；Windows PE 证据只是补充；截图 PNG 尚未完成。后续回归请用新的 `reports/evidence/linux/` 日志替换旧结果，不要用推测替代实测。

@@ -111,7 +111,7 @@ cd /mnt/d/develop/dsh/PROGRAM/Binary-Security-Lab
 uname -m          # 预期：x86_64
 ```
 
-如果 WSL 再次不可用，也可以把仓库推到 GitHub，让 `.github/workflows/ci.yml` 的 `linux-lab` job 在 Ubuntu runner 上跑同样的验证；或在一台 Ubuntu 24.04 机器上克隆后执行第 4 节的命令。**GitHub Actions CI 当前尚未在 GitHub 上实际运行**；本机 WSL 验证则已于 2026-12-29 完成（`reports/evidence/linux/summary.txt`）。
+如果 WSL 再次不可用，也可以把仓库推到 GitHub，让 `.github/workflows/ci.yml` 的 `linux-lab` job 在 Ubuntu runner 上跑同样的验证；或在一台 Ubuntu 24.04 机器上克隆后执行第 4 节的命令。**GitHub Actions 已于 2026-12-29 实际运行并通过**：私有仓库 `1nk112/Binary-Security-Lab` 的 run `52470602066`，两个 job 均 success，Linux artifact 内 `summary.txt` 记录 26/0；本机 WSL 验证则同样于 2026-12-29 完成（`reports/evidence/linux/summary.txt`）。
 
 ### 3.3 如果 `wsl` 命令本身找不到
 

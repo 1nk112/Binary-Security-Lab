@@ -197,7 +197,8 @@ Windows 真实样本扫描说明“符号/字段检测可以在真实样本上�
 
 - 已完成：Linux `make clean all` 成功；实际保护矩阵已取得并与设计核对（4.1）；FORTIFY、Canary、RELRO、PIE、NX 的实际符号/字段见 `04` 日志；实际 GDB 断言与 exploit 结果已记录。
 - 已完成：`scripts/verify_linux.sh` 在 WSL2 Ubuntu 24.04.5 上运行，取得 `reports/evidence/linux/` 证据（26 checks passed，0 failed）。
-- 仍可补充（非核心）：截图采集、GitHub Actions 远程运行；不同 GCC/glibc 版本的对照；用 `readelf`/`checksec` 对 ELFScope 结果独立复核；GOT 覆盖/`%n` 任意写、Canary 泄露 bypass 等扩展。
+- 仍可补充（非核心）：截图采集；不同 GCC/glibc 版本的对照；用 `readelf`/`checksec` 对 ELFScope 结果独立复核；GOT 覆盖/`%n` 任意写、Canary 泄露 bypass 等扩展。
+- GitHub Actions 已于 2026-12-29 实际运行通过（私有仓库 `1nk112/Binary-Security-Lab` 的 run `52470602066`，两个 job success；CI artifact 内 summary 记录 26/0）。
 - 若未来环境变化导致实际矩阵与设计不一致，优先记录实际情况/原因，并更新本报告与 `MANUAL_VERIFICATION.md`；不要反向修改证据。
 
 ## 10. 参考

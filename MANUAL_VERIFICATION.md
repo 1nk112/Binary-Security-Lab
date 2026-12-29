@@ -4,7 +4,8 @@
 >
 > - **Linux 动态验证已经执行并通过。** WSL2 Ubuntu 24.04.5 LTS 在重启 Windows 后恢复；在仓库根目录运行 `bash scripts/verify_linux.sh`，结果为 **`RESULT: PASS (26 checks passed, 0 failed)`**。证据：[reports/evidence/linux/summary.txt](reports/evidence/linux/summary.txt) 与同目录 `00`–`15` 步骤日志。
 > - Windows 可运行部分保持已验证：ELFScope 的 35 个 unittest 与真实样本扫描（[windows-tool-verification.txt](reports/evidence/windows-tool-verification.txt)）；另有 TDM-GCC 语法检查与补充性 Windows PE GDB 烟雾测试（均不是 Linux 验证）。
-> - 仍保留的边界：`screenshots/` 没有 PNG；GitHub Actions 尚未在 GitHub 上实际运行；`verify_linux.sh` 只做一次内存布局运行（多轮 ASLR 对照需手动另做）；修复版负向检查只证明给定 payload 未成功。详见 [`README.md`](README.md) 的“当前验证状态”。
+> - **GitHub Actions 已实际运行并通过（2026-12-29）**：仓库 `1nk112/Binary-Security-Lab`（私有）的 `Lab Verification` run `52470602066` 中 `windows-tool` 与 `linux-lab` 均为 success；`linux-lab` 的 `linux-verification-evidence` artifact 已上传，其 `summary.txt` 记录 `passed 26 / failed 0`、时间 `2026-12-29T07:12:06Z`。CI 是 `ubuntu-latest` 上的独立复核，不替代本机 WSL 证据。
+> - 仍保留的边界：`screenshots/` 没有 PNG；`verify_linux.sh` 只做一次内存布局运行（多轮 ASLR 对照需手动另做）；修复版负向检查只证明给定 payload 未成功。详见 [`README.md`](README.md) 的“当前验证状态”。
 > - 这份文档同时是**复现手册**和**实测记录**。命令现在应输出成功结果；如果重跑时出现与第 4 节不符的结果，先检查环境/编译器/地址变化，并优先保留新日志、再更新报告，不要为了“看起来通过”而修改证据。
 
 ## 0. 当前状态与复现路径
@@ -15,6 +16,7 @@
 2. 在仓库根目录执行 `bash scripts/env_check.sh` 和 `bash scripts/setup_linux.sh`（创建 `.venv`，安装 pwntools 4.15.1）。
 3. 执行 `bash scripts/verify_linux.sh`，得到 **26 checks passed, 0 failed**，退出码 0。
 4. 证据已写入 `reports/evidence/linux/` 和 `reports/evidence/day01-environment.txt`；报告/笔记已据此更新。
+5. 仓库已推送到 GitHub（私有）：<https://github.com/1nk112/Binary-Security-Lab>；首次 GitHub Actions 运行（run `52470602066`）两个 job 均通过，并上传了 Linux 验证 artifact。
 
 如需重新执行（或环境改变后复核），最短命令：
 
@@ -374,7 +376,7 @@ reports/evidence/
 - `windows-tool`：`windows-latest` 上运行 ELFScope 单元测试；
 - `linux-lab`：`ubuntu-latest` 上安装 gcc/gdb/pwntools，执行 `scripts/verify_linux.sh`，并上传证据 artifact。
 
-**尚未在 GitHub 上实际运行**；推送后可在 Actions 页面触发。CI 是额外复核，不是本机 WSL 证据的替代品。
+**已于 2026-12-29 在 GitHub 上实际运行并通过**：仓库 `1nk112/Binary-Security-Lab`（私有），workflow `Lab Verification`，run [52470602066](https://github.com/1nk112/Binary-Security-Lab/actions/runs/52470602066)；`windows-tool` 与 `linux-lab` 均 conclusion=success。`linux-lab` 在 `ubuntu-latest` 上执行了 `bash scripts/verify_linux.sh`，其 artifact `linux-verification-evidence` 的 `summary.txt` 记录 `passed 26 / failed 0`（`2026-12-29T07:12:06Z`）。后续推送到 `main` 会自动触发。CI 是额外复核，不是本机 WSL 证据的替代品。
 
 ### 7.2 任意 Ubuntu 24.04 环境
 
@@ -395,6 +397,6 @@ reports/evidence/
 - [x] 已保存 `reports/evidence/linux/summary.txt`、GDB 日志与全部步骤日志；
 - [ ] （可选）真实终端截图已补充到 `screenshots/`；
 - [x] 报告中“待 Linux 验证”的标记已按实际结果更新；
-- [ ] （可选）GitHub Actions 已在 GitHub 上实际运行。
+- [x] GitHub Actions 已在 GitHub 上实际运行：run `52470602066`，两个 job 均通过（[Actions](https://github.com/1nk112/Binary-Security-Lab/actions/runs/52470602066)）。
 
 如果重跑时任何一步失败，把失败步骤名、命令、完整错误行（以及对应 `.log`）保留下来；失败记录同样是研究过程的一部分。

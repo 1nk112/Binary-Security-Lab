@@ -12,7 +12,8 @@
 > - **Linux 动态验证已实际执行**：WSL2 Ubuntu 24.04.5 LTS（内核 `6.18.58.1-microsoft-standard-WSL2`，glibc 2.39，GCC 13.3.0，GDB 15.1，pwntools 4.15.1，ASLR=2）于 2026-12-29 运行 `bash scripts/verify_linux.sh`，结果为 **`RESULT: PASS (26 checks passed, 0 failed)`**。构建、ELFScope 测试与 CLI、保护矩阵、栈溢出 Exploit、两个修复版负向检查、格式化字符串 Exploit 与三个 GDB sentinel 都产生了真实证据。总览见 [`reports/evidence/linux/summary.txt`](../reports/evidence/linux/summary.txt)，逐步日志为同目录 `00-environment.log` … `15-gdb-format.log`，Day 01 环境记录见 [`reports/evidence/day01-environment.txt`](../reports/evidence/day01-environment.txt)。
 > - **Windows 工具验证（补充）**：证据文件记录了 35 个 unittest 以及真实样本（含 ELF32 大端 SPARC）的 `inventory`/`security` CLI 运行；**Windows 单元测试结果以 [`reports/evidence/windows-tool-verification.txt`](../reports/evidence/windows-tool-verification.txt) 为准**。
 > - **Windows 辅助干跑（非 Linux）**：MinGW PE 目标 + Windows GDB 8.3.1 的 GDB 干跑，以及 5 个 C 源文件的 TDM-GCC 语法检查，分别见 [`windows-gdb-pe-dryrun.txt`](../reports/evidence/windows-gdb-pe-dryrun.txt)、[`windows-c-syntax-check.txt`](../reports/evidence/windows-c-syntax-check.txt)。它们是补充证据，不是 Linux 目标/ABI 验证。
-> - **仍真实的边界**：`screenshots/` 仍无 PNG；GitHub Actions CI 尚未在 GitHub 上实际运行；`verify_linux.sh` 的 `layout_demo` 只运行一次（多次 ASLR 观察需手动另做）；Windows PE 结果仅作补充；两个 `check_fixed.py` 只证明给定 payload 在该修复版上未成功；一次 Linux 运行的结果以 `reports/evidence/linux/` 为准。
+> - **GitHub Actions（已实际运行）**：仓库已推送到 GitHub（私有 `1nk112/Binary-Security-Lab`）；run `52470602066` 于 2026-12-29 完成，`windows-tool` 与 `linux-lab` 均 success，Linux artifact 内 `summary.txt` 记录 `passed 26 / failed 0`。这是独立 `ubuntu-latest` runner 的复核，不替代本机 WSL 证据。
+> - **仍真实的边界**：`screenshots/` 仍无 PNG；`verify_linux.sh` 的 `layout_demo` 只运行一次（多次 ASLR 观察需手动另做）；Windows PE 结果仅作补充；两个 `check_fixed.py` 只证明给定 payload 在该修复版上未成功；一次 Linux 运行的结果以 `reports/evidence/linux/` 为准。
 > - **以证据为准**：笔记中的命令输出凡未特别注明，均来自上述 Linux 证据日志；例子中的具体 ASLR 地址只是当次运行值，不应作为固定地址引用。
 
 ## 文件导航

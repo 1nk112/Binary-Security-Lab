@@ -8,8 +8,9 @@
 > - 状态标签：
 >   - `已交付`：文件/脚本已在仓库中，可供使用；
 >   - `Linux 实测（以证据为准）`：2026-12-29 在 WSL2 Ubuntu 24.04.5 LTS 上运行 `bash scripts/verify_linux.sh`，得到 **`RESULT: PASS (26 checks passed, 0 failed)`**；证据为 [`reports/evidence/linux/summary.txt`](../reports/evidence/linux/summary.txt)、`00`–`15` 日志，以及 [`reports/evidence/day01-environment.txt`](../reports/evidence/day01-environment.txt)；
+>   - `GitHub Actions（已实际运行）`：仓库 `1nk112/Binary-Security-Lab`（私有）的 `Lab Verification` run `52470602066` 于 2026-12-29 完成，`windows-tool` 与 `linux-lab` 均 success；Linux artifact 内的 `summary.txt` 记录 `passed 26 / failed 0`（`2026-12-29T07:12:06Z`）。CI 是独立 runner 的复核，不替代本机 WSL 证据；
 >   - `Windows 结果（以证据为准）`：Windows 上实际运行的内容，包括纯 Python ELFScope 的测试/CLI（[`windows-tool-verification.txt`](../reports/evidence/windows-tool-verification.txt)）、MinGW PE GDB 干跑（[`windows-gdb-pe-dryrun.txt`](../reports/evidence/windows-gdb-pe-dryrun.txt)）和 5 个 C 源文件的语法检查（[`windows-c-syntax-check.txt`](../reports/evidence/windows-c-syntax-check.txt)）。这些是补充证据，不是 Linux 目标/ABI 的验证；
->   - `未执行（可选/待手动）`：本轮没有做，例如多次 `layout_demo` ASLR 对照、PNG 截图、GitHub Actions 远程运行；不要把它当成已验证。
+>   - `未执行（可选/待手动）`：本轮没有做，例如多次 `layout_demo` ASLR 对照、PNG 截图；不要把它当成已验证。
 >   - `待学习`：学习者自己的学习/复现动作尚未发生。
 > - 当前环境状态（2026-12-29）：WSL2 已恢复；Ubuntu 24.04.5 LTS / x86_64 / 内核 `6.18.58.1-microsoft-standard-WSL2` / glibc 2.39 / GCC 13.3.0 / GDB 15.1（加载 pwndbg）/ Python 3.12.3 / pwntools 4.15.1 / ASLR=2。2026-12-28 的 WSL 卡死作为故障历史保留在 Day 01 与 [`day01-environment.md`](day01-environment.md)；恢复步骤见 [`MANUAL_VERIFICATION.md`](../MANUAL_VERIFICATION.md)。
 > - **禁止编造**：Linux 输出、GDB 寄存器值、保护矩阵与测试结果均以 `reports/evidence/` 为准；尚未执行的可选项明确标为“未执行”，不用推测替代实测。
@@ -27,7 +28,7 @@
 | 第 5 周 | 如何把偏移变成可靠的控制流劫持，并验证修复？ | ret2win、`ret` 对齐、pwntools、修复版同 payload 回归 | `exploit.py`、`check_fixed.py`、证据（`09`/`10`） | Linux 实测：Exploit 成功；修复版 `name length=63`、无劫持、exit 0 |
 | 第 6 周 | 格式化字符串为何在保护齐全时仍能泄露/写入？ | `%1$p` 泄露、`%4919c%1$hn` 写入、PIE 符号验算、对照修复版 | 第二类漏洞样本、Exploit、修复验证（`11`/`12`/`15`） | Linux 实测：泄露、受控写、flag 成功；修复版两个 probe 仅回显 |
 | 第 7 周 | 如何把 ELF/保护分析自动化、可测试、可复现？ | 纯标准库实现、合成 ELF 夹具、CLI/JSON、对照 `readelf` | `tools/elfscope/`、`tests/`、`tools/README.md` | Linux 35 tests OK（`02`）+ 真实目标 CLI（`03`–`07`）；Windows 结果另见证据文件 |
-| 第 8 周 | 各缓解措施到底挡住了什么？如何证明修复有效？ | 保护矩阵、攻击路径对照、根因 vs 纵深防御、修复验证 | 保护矩阵（`04`）、修复验证（`10`/`12`）、研究报告 | Linux 实测完成；`RESULT: PASS (26 checks passed, 0 failed)`；剩余可选边界：截图、CI 远程运行 |
+| 第 8 周 | 各缓解措施到底挡住了什么？如何证明修复有效？ | 保护矩阵、攻击路径对照、根因 vs 纵深防御、修复验证 | 保护矩阵（`04`）、修复验证（`10`/`12`）、研究报告 | Linux 实测完成；`RESULT: PASS (26 checks passed, 0 failed)`；GitHub Actions 已通过（run `52470602066`）；剩余可选边界：截图 |
 
 ## 1. Day 01：项目初始化与环境检查
 
@@ -58,7 +59,7 @@
   - 决策：**不等待 WSL**，不尝试绕过/伪造；把 Windows 可完成部分先做完，Linux 侧以脚本 + 手动步骤交付。**2026-12-29 WSL 恢复后按 `MANUAL_VERIFICATION.md` 补跑，26 项全部通过。**
   - **收尾时发现并修复 env_check/setup 的版本检查 bug**：pwntools 版本应使用 `import pwnlib; pwnlib.__version__`，原先误写为 `pwn.__version__`，导致 `env_check.sh` 误报 `pwntools: NOT IMPORTABLE`、`setup_linux.sh` 最终检查失败。修复后 `env_check.sh` 输出 `pwntools: 4.15.1`（`00` 日志）；`scripts/env_check.sh`、`scripts/setup_linux.sh`、`MANUAL_VERIFICATION.md` 与 `notes/week05` 的示例已同步修正。
   - 与原计划的偏差：原计划在 `~/Binary-Security-Lab` 建仓库并要求截图；实际仓库位于 `D:\develop\dsh\PROGRAM\Binary-Security-Lab`（WSL 中 `/mnt/d/...`），并以文本证据为主、截图为可选（当前无 PNG）。
-- **下一步**：Day 01 的 Linux 检查已完成；如需复查环境或版本变化，重跑 `bash scripts/env_check.sh`（以及 `setup_linux.sh`，如缺依赖）并保留新日志。可选项仍是真实终端截图与 GitHub Actions 远程运行。
+- **下一步**：Day 01 的 Linux 检查已完成；如需复查环境或版本变化，重跑 `bash scripts/env_check.sh`（以及 `setup_linux.sh`，如缺依赖）并保留新日志。可选项仍是真实终端截图；GitHub Actions 已于 2026-12-29 实际运行通过。
 
 ## 2. 第 1 周：环境搭建、ELF 基础
 
@@ -224,7 +225,7 @@
   - 修复版整体保护（PIE/Canary/FORTIFY）与根因修复共同作用；本轮负向检查使用的是“针对漏洞版构造的同一 payload”，只能证明给定 payload 在该修复版上未成功，不能证明对所有 payload 都不可利用。
   - 有界输入修复但保留 `win()`：这是教学对照，真实程序应移除此类功能。
   - 本轮未单独做“去掉 Canary/去掉 FORTIFY”的变体构建，也未检测 Canary 拦截行为；这属于可选扩展。
-- **下一步**：第 8 周核心验证已完成，研究报告中 Linux 状态已回填；可选扩展示意：截图（需真实采集）、GitHub Actions 远程运行、多次 ASLR 对照。
+- **下一步**：第 8 周核心验证已完成，研究报告中 Linux 状态已回填；可选扩展示意：截图（需真实采集）、多次 ASLR 对照。GitHub Actions 已于 2026-12-29 实际运行通过。
 
 ## 10. 关键设计决策记录
 
@@ -243,7 +244,7 @@
 | 2026-12-29 | WSL 恢复后立即按 `MANUAL_VERIFICATION.md` 补跑整套 Linux 验证 | 消除“Windows 补充证据”与 Linux 动态验证之间的差距 | `verify_linux.sh` 26 项全部通过；`summary.txt` 与 `00`–`15` 日志落盘 |
 | 2026-12-29 | 修复 `env_check`/`setup` 的 pwntools 版本检查 | `pwn.__version__` 不存在，导致 `env_check` 误报 `pwntools: NOT IMPORTABLE`、`setup` 最终检查失败；应使用 `import pwnlib; pwnlib.__version__` | `scripts/env_check.sh`、`scripts/setup_linux.sh`、`MANUAL_VERIFICATION.md` 与笔记已同步；`00` 日志输出 4.15.1 |
 | 2026-12-29 | Linux 笔记中的地址一律标注“当次示例”，以最新日志为准 | ASLR 使 heap/stack/PIE 地址每次不同，不能写死 | `08`：heap `0x2c7192a0`、stack `0x7ffda1e14484`；`11`：leak `0x63249763b030`、PIE base `0x632497637000`；`15`：GDB PIE base `0x555555554000` |
-| 2026-12-29 | 保留“一次运行”的诚实边界，不把负向检查夸大为完整证明 | 证据只能支持实际做过的实验 | 多次 ASLR 对照、PNG、CI 远程运行、去掉保护变体均未执行 |
+| 2026-12-29 | 保留“一次运行”的诚实边界，不把负向检查夸大为完整证明 | 证据只能支持实际做过的实验 | 多次 ASLR 对照、PNG、去掉保护变体均未执行；CI 远程运行已完成（run `52470602066`） |
 
 ## 11. 验证清单、文档对齐与已知限制
 
@@ -258,7 +259,8 @@
 - [x] `elfscope` Linux 单元测试：`Ran 35 tests ... OK`（`02`）。
 - [x] `bash scripts/verify_linux.sh` 输出 `RESULT: PASS`：`passed 26 / failed 0`，`summary.txt` 与各 `.log` 已生成。
 - [x] 以真实输出更新 `reports/` 中对应报告，移除/修订“待 Linux 验证”标记。
-- [ ] （可选，仍未执行）真实终端截图/PNG；不伪造。`verify_linux.sh` 只运行一次 `layout_demo`，多次 ASLR 对照需手动另做；`readelf`/`nm` 原始输出可选手动补录；GitHub Actions 远程运行尚未执行。`check_fixed` 仅证明给定 payload 未成功；Windows PE 仅补充。
+- [x] 仓库已推送到 GitHub（私有 `1nk112/Binary-Security-Lab`）；GitHub Actions run `52470602066` 实际运行通过，`windows-tool` 与 `linux-lab` 均 success，Linux artifact 内 `summary.txt` 记录 `passed 26 / failed 0`（`2026-12-29T07:12:06Z`）。
+- [ ] （可选，仍未执行）真实终端截图/PNG；不伪造。`verify_linux.sh` 只运行一次 `layout_demo`，多次 ASLR 对照需手动另做；`readelf`/`nm` 原始输出可选手动补录。`check_fixed` 仅证明给定 payload 未成功；Windows PE 仅补充。
 
 ### 11.2 文档/代码对齐（审计时间：2026-12-28；2026-12-29 已按 Linux 结果再复核）
 
@@ -290,7 +292,7 @@
 - **负向检查的范围**：`check_fixed.py` 只证明“给定 payload 在同一修复版上未成功、进程正常退出”，不是对所有可能攻击 payload 的完整证明。
 - **ASLR 观察有限**：`verify_linux.sh` 只运行一次 `layout_demo`；`08` 中的 heap/stack 地址是一次运行的示例。没有多次运行/关闭 ASLR 的对照日志，因此不声称已实测多次随机化。
 - **未留档的原始工具输出**：`readelf`、`file`、`nm`、`objdump`、`ldd` 的终端输出未单独保存；相关结构/保护结论来自 ELFScope、GDB 与 exploit 日志，可手动重跑补录。
-- **可选未完成项**：`screenshots/` 仍无 PNG；GitHub Actions 工作流尚未在 GitHub 上实际运行；Windows C 语法检查与 PE 干跑只是补充证据。
+- **可选未完成项**：`screenshots/` 仍无 PNG；Windows C 语法检查与 PE 干跑只是补充证据。GitHub Actions 已于 2026-12-29 实际运行通过（run `52470602066`）。
 - **确定性边界**：`%4919c%1$hn` 依赖 glibc 对位置/顺序参数混用的具体实现，本次 glibc 2.39 实测通过；其它 libc 需另行验证。
 
 ## 12. 变更记录
@@ -302,7 +304,8 @@
 | 2026-12-29 | **WSL 恢复**：Ubuntu 24.04.5 上运行 `bash scripts/verify_linux.sh`，26 项全部通过；生成 `summary.txt` 与 `00`–`15` 日志、`day01-environment.txt`；26 项 PASS 覆盖构建、35 个 Linux 测试、ELFScope、layout、两个 exploit、两个修复版负向检查、3 个 GDB sentinel |
 | 2026-12-29 | **发现并修复 pwntools 版本检查 bug**：`pwn.__version__` → `import pwnlib; pwnlib.__version__`；修正 `env_check.sh`/`setup_linux.sh`/`MANUAL_VERIFICATION.md`/`notes/week05`，`00` 日志输出 4.15.1 |
 | 2026-12-29 | 更新 `notes/` 全部相关文件与 `screenshots/README.md`：Linux 动态验证改为已实测；ASLR 地址标注示例并替换为最新日志值；`week05` 修正 `pwnlib.__version__`；报告/根 README 已回填 Linux 结果 |
-| 2026-12-29 | 保留诚实边界：`screenshots/` 无 PNG、CI 未在 GitHub 运行、`verify_linux.sh` 仅一次 layout 运行、负向检查只证明给定 payload、Windows PE 仅补充 |
+| 2026-12-29 | 保留诚实边界：`screenshots/` 无 PNG、`verify_linux.sh` 仅一次 layout 运行、负向检查只证明给定 payload、Windows PE 仅补充 |
+| 2026-12-29 | 仓库推送至 GitHub（私有 `1nk112/Binary-Security-Lab`）；首次 GitHub Actions run `52470602066` 完成，`windows-tool` 与 `linux-lab` 均 success；Linux artifact 的 `summary.txt` 记录 26/0（`2026-12-29T07:12:06Z`） |
 
 ## 13. 日志维护模板
 

@@ -10,7 +10,8 @@
 > - **已实际执行（Windows 11 家庭版，build 26300，Python 3.14.6）**：ELFScope 的 35 个单元测试全部通过；ELFScope CLI 对多个真实本地 ELF 样本执行 `inventory`、`security`、`info` 成功（含 ELF32 大端 SPARC、ELF64 S390/RISC-V 样本）。证据：[windows-tool-verification.txt](evidence/windows-tool-verification.txt)。
 > - **补充检查（Windows，不是 Linux 构建/验证）**：5 个 C 文件用 TDM-GCC 9.2.0 做了 `-fsyntax-only`（全部 exit 0），证据：[windows-c-syntax-check.txt](evidence/windows-c-syntax-check.txt)；另把两个漏洞版 C 源码编成临时 Windows PE，用 Windows GDB 8.3.1 运行三个 GDB 脚本。两个栈脚本输出 OK sentinel；格式脚本在 MinGW `va_list` 断言处按预期失败、无 sentinel；另验证了 `quit 1` 的退出码。证据：[windows-gdb-pe-dryrun.txt](evidence/windows-gdb-pe-dryrun.txt)。
 > - 在 Windows 上**没有**执行 `exploit.py` / `check_fixed.py` 的完整路径（没有 Linux 目标）；这些已由 2026-12-29 的 Linux 运行补足。
-> - 仍保留的边界：`screenshots/` 没有 PNG；GitHub Actions 未在 GitHub 上实际运行；`verify_linux.sh` 只做一次内存布局运行；修复版检查只证明给定 payload 未成功。详见 [`README.md`](../README.md) 与 [`MANUAL_VERIFICATION.md`](../MANUAL_VERIFICATION.md)。
+> - **GitHub Actions 已实际运行并通过（2026-12-29）**：仓库 `1nk112/Binary-Security-Lab`（私有）的 `Lab Verification` run `52470602066` 中 `windows-tool` 与 `linux-lab` 均为 success；`linux-lab` 的 artifact `linux-verification-evidence` 内的 `summary.txt` 记录 `passed 26 / failed 0`、时间 `2026-12-29T07:12:06Z`。CI 是 `ubuntu-latest` 上的独立复核，不替代本机 WSL 证据。
+> - 仍保留的边界：`screenshots/` 没有 PNG；`verify_linux.sh` 只做一次内存布局运行；修复版检查只证明给定 payload 未成功。详见 [`README.md`](../README.md) 与 [`MANUAL_VERIFICATION.md`](../MANUAL_VERIFICATION.md)。
 
 ---
 
@@ -24,7 +25,7 @@
 4. **漏洞验证**：pwntools exploit、纯标准库 `check_fixed.py` 负向对照、标记断言与一次性验证脚本。
 5. **安全工具开发**：ELFScope 的 CLI、测试、合成 ELF 夹具和 Markdown/JSON/text 报告。
 
-**当前可核实的结果**：2026-12-29 在 WSL2 Ubuntu 24.04.5 + GCC 13.3.0 + glibc 2.39 + GDB 15.1 + pwntools 4.15.1 上完成 Linux 实测。`verify_linux.sh` 的 26 项检查全部通过：栈溢出 ret2win 读到 flag、格式化字符串 `%hn` 写入成功读到 flag、两个修复版均未被同一 payload 利用、三个 GDB sentinel 全部产生、五个目标的保护矩阵与设计一致；Linux 与 Windows 各 35 个 ELFScope 单元测试通过。仍缺截图采集与 GitHub Actions 远程运行；详见第 7 节与第 8.3 节。
+**当前可核实的结果**：2026-12-29 在 WSL2 Ubuntu 24.04.5 + GCC 13.3.0 + glibc 2.39 + GDB 15.1 + pwntools 4.15.1 上完成 Linux 实测。`verify_linux.sh` 的 26 项检查全部通过：栈溢出 ret2win 读到 flag、格式化字符串 `%hn` 写入成功读到 flag、两个修复版均未被同一 payload 利用、三个 GDB sentinel 全部产生、五个目标的保护矩阵与设计一致；Linux 与 Windows 各 35 个 ELFScope 单元测试通过。仓库已推送到 GitHub（私有）并实际运行 GitHub Actions：run `52470602066` 的 `windows-tool` 与 `linux-lab` 均通过，CI 的 Linux artifact 同样记录 26 / 0。仍缺截图采集；详见第 7 节与第 8.3 节。
 
 **主要设计结论（已由 Linux 实测确认）**：
 
@@ -79,12 +80,12 @@
 | [`scripts/`](../scripts/) | `env_check.sh`、`setup_linux.sh`、`verify_linux.sh` | 已在 WSL2 Ubuntu 24.04.5 实际执行通过 |
 | [`reports/`](../reports/) | 本报告、专题分析、证据 | Windows 与 Linux 证据均已生成 |
 | [`notes/`](../notes/) | 8 周笔记、研究日志、Day 01、阅读清单 | 已按实测结果回填 |
-| [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) | Windows unittest + Linux verify CI | 已编写；未在 GitHub 上实际运行 |
+| [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) | Windows unittest + Linux verify CI | 已实际运行通过（run `52470602066`；两个 job success） |
 | [`docs/architecture.md`](../docs/architecture.md) | 设计契约（目录、编译矩阵、实验设计、CLI 契约） | 已同步当前实现与实测状态 |
 | [`MANUAL_VERIFICATION.md`](../MANUAL_VERIFICATION.md) | 验证手册（复现 + 2026-12-29 实测记录） | 已完成回填 |
 | [`Makefile`](../Makefile) | 构建/测试/验证入口 | Linux 构建已实测通过 |
 
-**经验判定**：仓库当前是“带完整 Windows + Linux 实测证据的可复现工作区”；剩余非核心缺口是截图与远程 CI 运行，而不是 Linux 动态验证。
+**经验判定**：仓库当前是“带完整 Windows + Linux 实测证据的可复现工作区”，并已在 GitHub（私有）上通过 CI 独立复核；剩余非核心缺口是截图，而不是 Linux 动态验证。
 
 ---
 
@@ -226,6 +227,21 @@ Windows 上还做了（Lead 复核并记录）：5 个 C 文件的 TDM-GCC `-fsy
 
 **实测过程中发现并修复的脚本问题**：`scripts/env_check.sh`/`scripts/setup_linux.sh` 原先用 `pwn.__version__`；pwntools 4.15.1 的版本属性是 `pwnlib.__version__`，导致 `env_check` 误报 “pwntools: NOT IMPORTABLE”，`setup_linux.sh` 的最终检查也会失败。修复为 `pwnlib.__version__` 后重跑；最终 `00-environment.log` 显示 `pwntools: 4.15.1`，`setup_linux.sh` 退出 0。`notes/week05` 的示例命令也同步修改。
 
+### 6.5 GitHub Actions CI（2026-12-29）
+
+仓库已推送到 GitHub（私有）：<https://github.com/1nk112/Binary-Security-Lab>，首次推送的是 `main` 上的 `efdb2bd`。GitHub Actions 首次运行结果：
+
+| 项目 | 实际结果 |
+|---|---|
+| Workflow / run | `Lab Verification`，run [52470602066](https://github.com/1nk112/Binary-Security-Lab/actions/runs/52470602066) |
+| `Windows / ELFScope tests` | completed / conclusion=success（`windows-latest`，35 tests） |
+| `Ubuntu / build + exploits + GDB` | completed / conclusion=success（`ubuntu-latest`，运行 `bash scripts/verify_linux.sh`） |
+| Artifact | `linux-verification-evidence`（24,867 bytes，未过期） |
+| Artifact 内 `summary.txt` | `passed : 26`、`failed : 0`、`timestamp_utc: 2026-12-29T07:12:06Z` |
+| 与本地 WSL 的关系 | 独立 runner 上的复核；不是本机 WSL 证据的替代品 |
+
+CI 的 Linux 日志由 `ubuntu-latest` runner 生成，保存在 GitHub artifact 中；仓库内的 `reports/evidence/linux/` 仍是本机 WSL2 的证据。后续向 `main` 推送会自动触发 CI。
+
 ---
 
 ## 7. Linux 实测与判定（结果回填）
@@ -255,7 +271,7 @@ Windows 上还做了（Lead 复核并记录）：5 个 C 文件的 TDM-GCC `-fsy
 
 与设计矩阵一致。FORTIFY 是 ELFScope 基于 `__*_chk` 符号的启发式；在本次真实目标上，`stack_overflow/fixed` 与 `format_string/fixed` 均检测到 `__printf_chk`。`readelf`/反汇编不是本次自动断言，但可作为可选复核。
 
-**仍未做（非核心）**：`screenshots/` 无 PNG；GitHub Actions 未在 GitHub 上实际运行；内存布局只做一次运行，未做多轮 ASLR 统计；未进行堆利用、Canary 泄露、远程服务等扩展。
+**仍未做（非核心）**：`screenshots/` 无 PNG；内存布局只做一次运行，未做多轮 ASLR 统计；未进行堆利用、Canary 泄露、远程服务等扩展。GitHub Actions 已运行通过（6.5）。
 
 ---
 
@@ -276,10 +292,10 @@ ELFScope 的价值在于把 ELF 结构检查自动化、可测试化；它不做
 - **内部效度**：目标、编译选项、exploit 和检查脚本都在仓库内，命令可重复；Linux 与 Windows 各自有实测。Linux 结果来自 WSL2 + GCC 13.3.0 + glibc 2.39 的具体环境；Windows PE 烟雾测试的偏移/ABI 不能外推。
 - **外部效度**：只面向 Linux x86-64 + glibc；其他架构、glibc 版本、编译器优化级别可能改变偏移、符号、`va_list` 行为与 FORTIFY 结果。
 - **构念效度**：ELFScope 的“保护启用”是启发式推断，不等于运行时不可绕过；`check_fixed` 的“未成功”只针对给定 payload，不等于不存在其他漏洞。
-- **可复现性**：Windows 工具证据、Linux 的 00–15 步骤日志和 `summary.txt` 都有命令、退出码和明确的时间戳。Linux 证据包含 GDB 的完整输出；自动验证中 `readelf`/`nm` 不是断言，若需要可另外采集。
+- **可复现性**：Windows 工具证据、Linux 的 00–15 步骤日志和 `summary.txt` 都有命令、退出码和明确的时间戳。Linux 证据包含 GDB 的完整输出；自动验证中 `readelf`/`nm` 不是断言，若需要可另外采集。2026-12-29 的 GitHub Actions run `52470602066` 在 `ubuntu-latest` 上独立复跑并上传了 artifact。
 - **未覆盖**：ASLR 暴力/部分覆盖、Canary 泄露、堆利用、任意地址格式化写入（本实验只写一个已知全局变量）、ROP 链构建、远程交互、CVE 复现、CFI/CET 等。
 - **环境事件**：2026-12-28 WSL VM 卡死，Linux 验证延后到 2026-12-29；重启 Windows 后恢复，随后完成实测。期间没有用静态推测或 PE 结果冒充 Linux 结果。Linux 实测中发现并修复了 `pwn.__version__` 的环境检查 bug，并重跑生成最终证据。
-- **未完成**：截图/PNG 采集（可选）与 GitHub Actions 的实际远程运行；它们不影响本地 Linux 动态验证的结论。
+- **未完成**：截图/PNG 采集（可选）；它不影响本地 Linux 动态验证的结论。GitHub Actions 已于 2026-12-29 实际运行通过（6.5）。
 
 ### 8.4 安全与伦理
 
@@ -320,7 +336,7 @@ Windows 上没有 `build/` 下的 Linux 目标；ELFScope 的 Windows 测试与�
 
 ### 9.4 可选后续
 
-1. 在真实终端补截图到 `screenshots/`（不得合成）；2. 推送到 GitHub 并实际运行 `.github/workflows/ci.yml` 的 `linux-lab`；3. 重复内存布局/ASLR 多轮统计；4. 扩展堆利用、Canary 泄露、任意地址写等；5. 保留每次重跑的新证据与差异说明。
+1. 在真实终端补截图到 `screenshots/`（不得合成）；2. 重复内存布局/ASLR 多轮统计；3. 扩展堆利用、Canary 泄露、任意地址写等；4. 保留每次重跑的新证据与差异说明。GitHub Actions 已运行通过（6.5）；后续推送会自动触发。
 
 ---
 
@@ -334,7 +350,7 @@ Windows 上没有 `build/` 下的 Linux 目标；ELFScope 的 Windows 测试与�
 2. 保护机制与根因修复是不同层次的东西，格式化字符串实验尤其能说明“全保护仍可被数据写利用”；
 3. 验证记录本身也是研究产出的一部分：必须区分“设计预期”“Windows 工具实测”“Windows PE 烟雾测试”和“Linux 实测”，并为未完成的部分留下可执行的手动/CI 路径；环境恢复后应以真实证据回填，而不是停留在预期。
 
-当前仍可补充的是截图与远程 CI 运行；它们不改变 Linux 本地动态验证已通过的结论。
+当前仍可补充的是截图（PNG）；GitHub Actions 已实际运行通过（run `52470602066`），不改变 Linux 本地动态验证已通过的结论。
 
 ---
 

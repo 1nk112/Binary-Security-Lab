@@ -233,7 +233,7 @@ gdb -q -batch -x experiments/stack_overflow/gdb/inspect_frame.gdb \
 
 - **已完成（Linux，2026-12-29）**：源码、pwntools exploit、纯标准库 `check_fixed.py`、两个栈 GDB 脚本、说明文档，以及构建/保护/exploit/负向检查/GDB sentinel 的实际验证。结果为：offset 72、ret `0x40101a`、win `0x401216`；exploit 输出 marker/PWNED/uid/flag、exit 0；修复版 name length=63、无劫持、exit 0；两个 GDB sentinel 通过。
 - **Windows PE 补充**：两个栈脚本在 PE 上也输出 sentinel，但 ABI/偏移语境不同；仅作补充。
-- **仍可补充（非核心）**：截图采集、GitHub Actions 远程运行、不同 GCC/glibc 版本的对照。`check_fixed` 只证明给定 payload 无效，不构成对“无其他漏洞”的证明。
+- **仍可补充（非核心）**：截图采集、不同 GCC/glibc 版本的对照。`check_fixed` 只证明给定 payload 无效，不构成对“无其他漏洞”的证明。GitHub Actions 已于 2026-12-29 实际运行通过（run `52470602066`）。
 - 本报告与 `notes/week03`–`week05`、`notes/research-log.md` 已完成结果回填；证据以 [`reports/evidence/linux/`](evidence/linux/) 为准。
 
 ## 11. 参考

@@ -256,7 +256,7 @@ puts("[-] Access denied.");
 - **未做 canary/libc 泄露**：本实验不需要；这不意味着格式串不能用于泄露 canary 或绕过 PIE 之外的机制。
 - **未覆盖**：远程服务、ASLR 概率绕过、`%s` 任意读、堆/栈多目标写、其他 glibc 版本、FORTIFY 开启后 `%n` 的规避等。
 - **已完成验证（2026-12-29）**：Linux 上的 exploit、`check_fixed`、GDB sentinel 全部通过（[`11`](evidence/linux/11-format-exploit.log)、[`12`](evidence/linux/12-format-fixed-check.log)、[`15`](evidence/linux/15-gdb-format.log)）；Windows PE 结果只保留为补充，不能替代 Linux。
-- **仍可补充（非核心）**：截图采集、GitHub Actions 远程运行、不同 glibc/编译器版本的对照；`check_fixed` 只对给定 payload 做了负向检查。
+- **仍可补充（非核心）**：截图采集、不同 glibc/编译器版本的对照；`check_fixed` 只对给定 payload 做了负向检查。GitHub Actions 已于 2026-12-29 实际运行通过（run `52470602066`）。
 - **扩展方向**：用 `pwntools.fmtstr_payload` 做多字节写；将目标地址放在 `input` 缓冲区中并构造栈参数；比较不同 glibc 版本的 `%n` 保护；研究 `-D_FORTIFY_SOURCE=2` 对 `%n` 的实际报错与可用性。
 - **安全边界**：同其他实验，仅本地自建目标、flag 为占位符；不得用于未授权系统。
 
