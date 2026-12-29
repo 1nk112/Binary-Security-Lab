@@ -17,7 +17,9 @@
 
 > **Linux 动态验证已完成。** WSL2 Ubuntu 24.04 在重启 Windows 后恢复（2026-12-29）；在仓库根目录实际运行 `bash scripts/verify_linux.sh`，结果为 **`RESULT: PASS (26 checks passed, 0 failed)`**。证据：[reports/evidence/linux/summary.txt](reports/evidence/linux/summary.txt) 及同目录 00–15 步骤日志。
 
-**GitHub 仓库（私有）**：<https://github.com/1nk112/Binary-Security-Lab>。2026-12-29 已推送 `main`；针对首次推送（`efdb2bd`）实际运行了 GitHub Actions：`Lab Verification` run [52470602066](https://github.com/1nk112/Binary-Security-Lab/actions/runs/52470602066) 的 `windows-tool` 与 `linux-lab` 两个 job 均为 success。
+**GitHub 仓库（公开）**：<https://github.com/1nk112/Binary-Security-Lab>。2026-12-29 已推送 `main`；针对首次推送（`efdb2bd`）实际运行了 GitHub Actions：`Lab Verification` run [52470602066](https://github.com/1nk112/Binary-Security-Lab/actions/runs/52470602066) 的 `windows-tool` 与 `linux-lab` 两个 job 均为 success。
+
+> **公开说明（2026-12-29）**：仓库已从私有改为公开。公开前对全部跟踪文件做了 token/云密钥/私钥模式扫描，未发现匹配；仓库中仍包含本机用户名/路径（如 `yzm`、`/mnt/d/...`）、提交作者邮箱和本地占位 flag，均非真实秘密，公开时请知悉。
 
 | 范围 | 状态 | 证据 |
 |---|---|---|

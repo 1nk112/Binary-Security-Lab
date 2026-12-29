@@ -8,7 +8,7 @@
 > - 状态标签：
 >   - `已交付`：文件/脚本已在仓库中，可供使用；
 >   - `Linux 实测（以证据为准）`：2026-12-29 在 WSL2 Ubuntu 24.04.5 LTS 上运行 `bash scripts/verify_linux.sh`，得到 **`RESULT: PASS (26 checks passed, 0 failed)`**；证据为 [`reports/evidence/linux/summary.txt`](../reports/evidence/linux/summary.txt)、`00`–`15` 日志，以及 [`reports/evidence/day01-environment.txt`](../reports/evidence/day01-environment.txt)；
->   - `GitHub Actions（已实际运行）`：仓库 `1nk112/Binary-Security-Lab`（私有）的 `Lab Verification` run `52470602066` 于 2026-12-29 完成，`windows-tool` 与 `linux-lab` 均 success；Linux artifact 内的 `summary.txt` 记录 `passed 26 / failed 0`（`2026-12-29T07:12:06Z`）。CI 是独立 runner 的复核，不替代本机 WSL 证据；
+>   - `GitHub Actions（已实际运行）`：仓库 `1nk112/Binary-Security-Lab`（公开）的 `Lab Verification` run `52470602066` 于 2026-12-29 完成，`windows-tool` 与 `linux-lab` 均 success；Linux artifact 内的 `summary.txt` 记录 `passed 26 / failed 0`（`2026-12-29T07:12:06Z`）。CI 是独立 runner 的复核，不替代本机 WSL 证据；
 >   - `Windows 结果（以证据为准）`：Windows 上实际运行的内容，包括纯 Python ELFScope 的测试/CLI（[`windows-tool-verification.txt`](../reports/evidence/windows-tool-verification.txt)）、MinGW PE GDB 干跑（[`windows-gdb-pe-dryrun.txt`](../reports/evidence/windows-gdb-pe-dryrun.txt)）和 5 个 C 源文件的语法检查（[`windows-c-syntax-check.txt`](../reports/evidence/windows-c-syntax-check.txt)）。这些是补充证据，不是 Linux 目标/ABI 的验证；
 >   - `未执行（可选/待手动）`：本轮没有做，例如多次 `layout_demo` ASLR 对照、PNG 截图；不要把它当成已验证。
 >   - `待学习`：学习者自己的学习/复现动作尚未发生。
@@ -259,7 +259,7 @@
 - [x] `elfscope` Linux 单元测试：`Ran 35 tests ... OK`（`02`）。
 - [x] `bash scripts/verify_linux.sh` 输出 `RESULT: PASS`：`passed 26 / failed 0`，`summary.txt` 与各 `.log` 已生成。
 - [x] 以真实输出更新 `reports/` 中对应报告，移除/修订“待 Linux 验证”标记。
-- [x] 仓库已推送到 GitHub（私有 `1nk112/Binary-Security-Lab`）；GitHub Actions run `52470602066` 实际运行通过，`windows-tool` 与 `linux-lab` 均 success，Linux artifact 内 `summary.txt` 记录 `passed 26 / failed 0`（`2026-12-29T07:12:06Z`）。
+- [x] 仓库已推送到 GitHub（公开 `1nk112/Binary-Security-Lab`）；GitHub Actions run `52470602066` 实际运行通过，`windows-tool` 与 `linux-lab` 均 success，Linux artifact 内 `summary.txt` 记录 `passed 26 / failed 0`（`2026-12-29T07:12:06Z`）。
 - [ ] （可选，仍未执行）真实终端截图/PNG；不伪造。`verify_linux.sh` 只运行一次 `layout_demo`，多次 ASLR 对照需手动另做；`readelf`/`nm` 原始输出可选手动补录。`check_fixed` 仅证明给定 payload 未成功；Windows PE 仅补充。
 
 ### 11.2 文档/代码对齐（审计时间：2026-12-28；2026-12-29 已按 Linux 结果再复核）
@@ -305,7 +305,7 @@
 | 2026-12-29 | **发现并修复 pwntools 版本检查 bug**：`pwn.__version__` → `import pwnlib; pwnlib.__version__`；修正 `env_check.sh`/`setup_linux.sh`/`MANUAL_VERIFICATION.md`/`notes/week05`，`00` 日志输出 4.15.1 |
 | 2026-12-29 | 更新 `notes/` 全部相关文件与 `screenshots/README.md`：Linux 动态验证改为已实测；ASLR 地址标注示例并替换为最新日志值；`week05` 修正 `pwnlib.__version__`；报告/根 README 已回填 Linux 结果 |
 | 2026-12-29 | 保留诚实边界：`screenshots/` 无 PNG、`verify_linux.sh` 仅一次 layout 运行、负向检查只证明给定 payload、Windows PE 仅补充 |
-| 2026-12-29 | 仓库推送至 GitHub（私有 `1nk112/Binary-Security-Lab`）；首次 GitHub Actions run `52470602066` 完成，`windows-tool` 与 `linux-lab` 均 success；Linux artifact 的 `summary.txt` 记录 26/0（`2026-12-29T07:12:06Z`） |
+| 2026-12-29 | 仓库推送至 GitHub（公开 `1nk112/Binary-Security-Lab`）；首次 GitHub Actions run `52470602066` 完成，`windows-tool` 与 `linux-lab` 均 success；Linux artifact 的 `summary.txt` 记录 26/0（`2026-12-29T07:12:06Z`） |
 
 ## 13. 日志维护模板
 
