@@ -1,0 +1,16 @@
+[*] fixed-target negative control
+[*] fixed target : build/format_string/fixed
+[*] timeout      : 5.0s
+[*] probe: leak probe -> %1$p
+[*] exit code: 0
+[*] target output:
+Enter banner text: You said: %1$p (length=4)
+[-] Access denied.
+[+] leak probe: input echoed literally as data; denial path only.
+[*] probe: write probe -> %4919c%1$hn
+[*] exit code: 0
+[*] target output:
+Enter banner text: You said: %4919c%1$hn (length=11)
+[-] Access denied.
+[+] write probe: input echoed literally as data; denial path only.
+[+] PASS: both payloads were echoed as ordinary data; the fixed target exited normally and only the denial path was printed.

@@ -94,7 +94,7 @@ main() {
         py="${ROOT}/.venv/bin/python"
         printf 'using venv interpreter: %s\n' "${py}"
     fi
-    if "${py}" -c 'import pwn; print("pwntools:", pwn.__version__)' 2>/dev/null; then
+    if "${py}" -c 'import pwnlib; print("pwntools:", pwnlib.__version__)' 2>/dev/null; then
         :
     else
         printf 'pwntools: NOT IMPORTABLE with %s\n' "${py}"

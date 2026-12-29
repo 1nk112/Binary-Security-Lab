@@ -61,35 +61,35 @@ ChatGPT 先把项目正式立项为 **ELF Binary Vulnerability Analysis & Verifi
 
 ## 3. 实际环境与当前状态（重要）
 
-截至本笔记更新时（2026-12-28）：
+截至本笔记更新时（2026-12-29，Linux 验证完成后）：
 
 | 项目 | 实际情况 |
 |---|---|
 | 宿主系统 | Windows 11 |
 | 项目位置 | `D:\develop\dsh\PROGRAM\Binary-Security-Lab`（WSL 中为 `/mnt/d/develop/dsh/PROGRAM/Binary-Security-Lab`） |
 | Windows Python | Python 3.14.6（仅用于 ELFScope 这类纯 Python 工具与测试） |
-| 计划中的 Linux 环境 | WSL2，Ubuntu 24.04，x86_64；用于 C 编译、GDB、pwntools 与全部动态实验 |
-| WSL 现状 | VM 卡死：`wsl --shutdown`、`wsl -l -v` 超时，当前用户没有管理员权限处理 WSL 服务 |
-| 用户选择 | 先交付 Windows 可运行部分 + 详细的手工 Linux 验证步骤；等 WSL 恢复后再补 Linux 证据 |
+| Linux 环境（实测） | WSL2，Ubuntu 24.04.5 LTS，x86_64；内核 `6.18.58.1-microsoft-standard-WSL2`；glibc 2.39；GCC 13.3.0；GDB 15.1；Python 3.12.3；pwntools 4.15.1；ASLR=2 |
+| WSL 故障与恢复 | 2026-12-28 曾出现 VM 卡死（`wsl --shutdown`、`wsl -l -v` 超时）；**2026-12-29 已恢复**，随后完成 Linux 环境检查与全量验证 |
+| 用户选择与最终状态 | 先交付 Windows 可运行部分 + 手工验证步骤；WSL 恢复后已补做 Linux 验证，结果 PASS |
 | Windows 工具验证 | 纯 Python ELFScope 的单元测试与 CLI 在 Windows 上有实际执行；证据文件记录了 35 个 unittest 以及真实样本的 `inventory`/`security` CLI 运行（含 ELF32 大端 SPARC 等真实文件）；**Windows 单元测试结果以 [`reports/evidence/windows-tool-verification.txt`](../reports/evidence/windows-tool-verification.txt) 为准** |
 | Windows 辅助干跑（非 Linux） | 用 TDM-GCC 编译 MinGW PE 测试目标，在 Windows GDB 8.3.1 上干跑三个 GDB 脚本：`inspect_overflow` 输出 sentinel、exit 0（saved-RIP 槽 = `0x4242...`，`$rip` 停在 `retq`）；`inspect_frame` 输出 sentinel、exit 0（`0x40` / `0x48`）；`inspect_vprintf` 能断在 `show_banner`/`vprintf`，但在 `ap[0].gp_offset` 处因 Windows x64 `va_list` 布局不同报错退出、无 sentinel（预期 ABI 差异）；`quit 1` 的退出码 1 由单独的 GDB 冒烟脚本验证（未单独触发两个栈脚本的 FAIL sentinel 分支）。这些只是脚本/PE 目标的干跑，**不是 Linux 目标/ABI 验证**；详见 [`reports/evidence/windows-gdb-pe-dryrun.txt`](../reports/evidence/windows-gdb-pe-dryrun.txt) |
 | Windows C 语法检查（非 Linux 构建） | 5 个 C 源文件用 TDM-GCC 9.2.0 `-fsyntax-only` 与 `-Wall -Wextra` 检查；仅源码语法/警告层面，不生成目标文件，不验证 Linux 链接选项或运行行为；详见 [`reports/evidence/windows-c-syntax-check.txt`](../reports/evidence/windows-c-syntax-check.txt) |
-| Linux 动态验证 | **尚未执行**：没有在 Linux 上编译过 C 目标，也没有跑过 GDB 脚本、栈溢出 Exploit、格式化字符串 Exploit 或修复版本检查 |
-| 截图 | 暂无真实 Linux 截图；不以合成截图替代，详见 [`screenshots/README.md`](../screenshots/README.md) |
+| Linux 动态验证 | **已实际执行（2026-12-29）**：`bash scripts/verify_linux.sh` 输出 `RESULT: PASS (26 checks passed, 0 failed)`；Linux 上 35 个 ELFScope unittest、保护矩阵、栈/格式 Exploit、修复版负向检查与三个 GDB sentinel 均完成。总览见 [`reports/evidence/linux/summary.txt`](../reports/evidence/linux/summary.txt)，逐步日志为 `00-environment.log` … `15-gdb-format.log` |
+| 截图 | 仍无真实 PNG；Linux 文本证据已齐全，不以合成截图替代，详见 [`screenshots/README.md`](../screenshots/README.md) |
 
-### 3.1 故障现象与已确认的信息
+### 3.1 故障现象与已确认的信息（历史记录，2026-12-29 已恢复）
 
-以下信息来自当时的排查记录，供你之后恢复环境时判断故障是否复现：
+以下信息来自 2026-12-28 的排查记录，保留用于之后判断故障是否复现：
 
 - `wsl --status` 最初能返回发行版信息；启动 Ubuntu-24.04 之后，`wsl -l -v`、`wsl --shutdown`、`wsl --terminate` 均超时。
 - 进程列表里能看到 `vmmemWSL`，但 CPU 与内存几乎不活动，像是 VM 启动/关闭流程卡住，而不是 WSL 内某个程序跑满资源。
 - 当前用户是普通用户，无法 `Stop-Process` 或重启 `WSLService`。
-- 主机物理内存约 15.2 GB，故障当时可用内存约 2.4 GB；`C:\Users\Yzm\.wslconfig` 配置了 `memory=8GB`、`processors=16`。资源紧张**可能是**诱因之一（尚未证实），所以手动恢复步骤里包含“临时降低 WSL 内存/处理器”的可选项。
-- 故障属于本机 WSL 运行环境问题，不是仓库代码问题；Linux 下的代码与脚本尚未得到执行验证。
+- 主机物理内存约 15.2 GB，故障当时可用内存约 2.4 GB；`C:\Users\Yzm\.wslconfig` 配置了 `memory=8GB`、`processors=16`。资源紧张**可能是**诱因之一（尚未证实），所以恢复步骤里包含“临时降低 WSL 内存/处理器”的可选项。
+- 故障属于本机 WSL 运行环境问题，不是仓库代码问题。**2026-12-29 WSL 已恢复，Linux 环境检查和 26 项验证均已完成**；恢复所用的具体操作由项目组执行，本笔记不虚构其细节。
 
-### 3.2 手动恢复步骤（需要管理员权限）
+### 3.2 手动恢复步骤（保留为排障参考，需要管理员权限）
 
-完整版见 [`MANUAL_VERIFICATION.md`](../MANUAL_VERIFICATION.md) 第 1 节。最短路径如下（**以下命令是待执行的手动步骤，本笔记不声称已经在本机执行成功**）：
+完整版见 [`MANUAL_VERIFICATION.md`](../MANUAL_VERIFICATION.md) 第 1 节。最短路径如下（本次 WSL 恢复后已完成 Linux 验证；以下步骤保留给环境再次故障时使用，本次恢复的具体操作未逐步记录）：
 
 ```powershell
 # 以管理员身份打开 PowerShell
@@ -111,17 +111,17 @@ cd /mnt/d/develop/dsh/PROGRAM/Binary-Security-Lab
 uname -m          # 预期：x86_64
 ```
 
-如果 WSL 长期不可用，也可以把仓库推到 GitHub，让 `.github/workflows/ci.yml` 的 `linux-lab` job 在 Ubuntu runner 上跑同样的验证；或在一台 Ubuntu 24.04 机器上克隆后执行第 4 节的命令。CI 只能证明代码在 Linux 上可运行，**不能替代本机 WSL 的环境证据**。
+如果 WSL 再次不可用，也可以把仓库推到 GitHub，让 `.github/workflows/ci.yml` 的 `linux-lab` job 在 Ubuntu runner 上跑同样的验证；或在一台 Ubuntu 24.04 机器上克隆后执行第 4 节的命令。**GitHub Actions CI 当前尚未在 GitHub 上实际运行**；本机 WSL 验证则已于 2026-12-29 完成（`reports/evidence/linux/summary.txt`）。
 
 ### 3.3 如果 `wsl` 命令本身找不到
 
-本机最初还出现过 `wsl` 命令在非管理员 PowerShell 中不可用的情况。恢复后请先确认：
+本机最初还出现过 `wsl` 命令在非管理员 PowerShell 中不可用的情况。再次排障时先确认：
 
 ```powershell
 wsl -l -v
 ```
 
-能看到 `Ubuntu-24.04`、`Version 2` 再继续。若命令仍不存在，需要在“启用或关闭 Windows 功能”中确认“适用于 Linux 的 Windows 子系统”和“虚拟机平台”已启用，并按系统提示重启。
+能看到 `Ubuntu-24.04`、`Version 2` 再继续。若命令仍不存在，需要在“启用或关闭 Windows 功能”中确认“适用于 Linux 的 Windows 子系统”和“虚拟机平台”已启用，并按系统提示重启。本机 2026-12-29 已能在 WSL 中运行验证。
 
 ## 4. 环境检查脚本怎么用
 
@@ -148,7 +148,8 @@ bash scripts/env_check.sh /tmp/day01-environment.txt
   - pwntools：优先使用仓库根目录的 `.venv/bin/python`，否则用 `python3`；不可导入时给出虚拟环境与 `requirements.txt` 的安装提示；
   - 项目目录与顶层文件列表。
 - 结尾的 Verdict：必需工具齐全返回 0；缺失必需工具时返回非 0。脚本使用 `tee` 写文件，所以退出码来自脚本本身（`pipefail`）。
-- **当前状态**：该脚本尚未在 Linux 上运行，`reports/evidence/day01-environment.txt` 还没有生成；不要用占位内容伪造它。恢复 WSL 后第一步就是运行它。
+- **当前状态（2026-12-29）**：该脚本已在 WSL 中实际运行，完整输出保存在 [`reports/evidence/day01-environment.txt`](../reports/evidence/day01-environment.txt)（同一次运行也存入 `reports/evidence/linux/00-environment.log`）。Verdict 为 `PASS: all required base tools are present.`；实际记录：Ubuntu 24.04.5 LTS、x86_64、内核 `6.18.58.1-microsoft-standard-WSL2`、glibc 2.39、GCC 13.3.0、GDB 15.1、Python 3.12.3、pwntools 4.15.1、ASLR=2。
+- **收尾时发现并修复的版本检查 bug**：原先检查 pwntools 版本时误用 `pwn.__version__`，导致 `env_check.sh` 误报 `pwntools: NOT IMPORTABLE`、`setup_linux.sh` 最终检查失败；正确写法是 `import pwnlib; pwnlib.__version__`。修复后 `env_check.sh` 正确输出 `pwntools: 4.15.1`；`scripts/env_check.sh`、`scripts/setup_linux.sh` 与 `MANUAL_VERIFICATION.md` 已同步修正。
 
 ### 4.2 `scripts/setup_linux.sh`（缺工具时再用）
 
@@ -169,7 +170,7 @@ bash scripts/setup_linux.sh --no-venv  # 只检查，不创建虚拟环境
 bash scripts/verify_linux.sh
 ```
 
-这是一键验证入口：它会按顺序执行环境检查、`make clean all`、ELFScope 单元测试、ELF 分析与保护矩阵、内存布局演示、栈溢出 Exploit 与修复版检查、格式化字符串 Exploit 与修复版检查、三个 GDB 证据脚本，并把每一步日志写到 `reports/evidence/linux/`，最后生成 `summary.txt`。步骤编号与日志名见 [`MANUAL_VERIFICATION.md`](../MANUAL_VERIFICATION.md) 第 3 节和 `scripts/verify_linux.sh` 源码。
+这是一键验证入口：它会按顺序执行环境检查、`make clean all`、ELFScope 单元测试、ELF 分析与保护矩阵、内存布局演示、栈溢出 Exploit 与修复版检查、格式化字符串 Exploit 与修复版检查、三个 GDB 证据脚本，并把每一步日志写到 `reports/evidence/linux/`，最后生成 `summary.txt`。步骤编号与日志名见 [`MANUAL_VERIFICATION.md`](../MANUAL_VERIFICATION.md) 第 3 节和 `scripts/verify_linux.sh` 源码。**该入口已于 2026-12-29 实际运行**，结果为 `RESULT: PASS (26 checks passed, 0 failed)`，见 [`reports/evidence/linux/summary.txt`](../reports/evidence/linux/summary.txt)。
 
 ## 5. 工具分工：为什么是这些工具
 
@@ -186,7 +187,7 @@ bash scripts/verify_linux.sh
 | checksec（可选） | 常用的保护机制检查脚本 | 与 ELFScope 的 `security` 输出互相印证；未安装不影响项目 |
 | pwntools | 本地进程交互、ELF 符号解析、ROP gadget 查找 | 第 5、6 周的 Exploit 脚本 |
 
-> 注意：Windows 上的 Python 3.14.6 可以运行 ELFScope 的测试与 CLI；Windows 上也有 TDM-GCC 9.2.0 与 GDB 8.3.1，可对 MinGW PE 测试目标做语法检查与 GDB 干跑，但**不能**用来编译或运行这些 Linux ELF 目标，也不能替代 Linux SysV ABI 的验证。GCC/GDB/pwntools 的 Linux 侧验证必须在 WSL 或其它 Linux 环境中完成。
+> 注意：Linux ELF 目标、GDB 与 pwntools 的验证已于 2026-12-29 在 WSL2 Ubuntu 24.04.5 中实际完成。Windows 上的 Python 3.14.6 仍可运行 ELFScope 的测试与 CLI；Windows 上也有 TDM-GCC 9.2.0 与 GDB 8.3.1，可对 MinGW PE 测试目标做语法检查与 GDB 干跑，但**不能**用来编译或运行这些 Linux ELF 目标；Windows 的 PE 干跑与语法检查只是补充性非 Linux 证据。
 
 ## 6. Day 01 验收对照
 
@@ -195,13 +196,13 @@ bash scripts/verify_linux.sh
 | 成功创建 `Binary-Security-Lab` 目录 | `D:\develop\dsh\PROGRAM\Binary-Security-Lab`（WSL 路径 `/mnt/d/...`） | 仓库已在 Windows 工作区建立 |
 | 创建五个子目录 | `src/`、`experiments/`、`tools/`、`reports/`、`notes/`，另扩展 `docs/`、`scripts/`、`tests/`、`screenshots/`、`.github/` | 已建立（以仓库实际目录为准） |
 | 完成 `README.md` | 根目录 `README.md`（项目总览）；另有 `MANUAL_VERIFICATION.md`、`tools/README.md` 等 | 根目录 `README.md` 已落盘（含验证状态、快速开始、8 周路线）；`MANUAL_VERIFICATION.md`、`tools/README.md` 已存在 |
-| 检查 `uname -m` | `scripts/env_check.sh` 输出；`reports/evidence/day01-environment.txt` | **待 Linux 验证**（WSL 不可用） |
-| 检查 GCC 和 Python | 同上：`gcc` 与 `python3` 的版本记录 | **待 Linux 验证** |
-| 检查 GDB 和 readelf | 同上：`gdb` 与 `readelf` 的版本记录 | **待 Linux 验证**；Windows 上另有 TDM-GCC 9.2.0 的 GDB 8.3.1 用于 MinGW PE 干跑（非 Linux 验证） |
-| 建立研究记录 | [`notes/research-log.md`](research-log.md)；根目录 `README.md` 的研究主题列表 | 研究日志与根 `README.md` 均已建立；Linux 记录待补 |
-| 提交目录截图 / 版本输出 | 以 `reports/evidence/` 的文本日志为主；截图可选 | Windows 证据已生成；Day 01 环境日志（`day01-environment.txt`）与 Linux 证据待生成；截图未采集 |
+| 检查 `uname -m` | `scripts/env_check.sh` 输出；`reports/evidence/day01-environment.txt`、`linux/00-environment.log` | **已实际执行**：记录 `architecture : x86_64`（Linux 6.18.58.1-microsoft-standard-WSL2） |
+| 检查 GCC 和 Python | 同上：`gcc` 与 `python3` 的版本记录 | **已实际执行**：GCC 13.3.0，`/usr/bin/python3` 3.12.3；`.venv` 中 pwntools 4.15.1 |
+| 检查 GDB 和 readelf | 同上：`gdb` 与 `readelf` 的版本记录 | **已实际执行**：GDB 15.1（加载 pwndbg）、readelf 2.42；Windows 上另有 TDM-GCC 9.2.0 的 GDB 8.3.1 用于 MinGW PE 干跑（补充性非 Linux 证据） |
+| 建立研究记录 | [`notes/research-log.md`](research-log.md)；根目录 `README.md` 的研究主题列表 | 研究日志与根 `README.md` 均已建立；2026-12-29 的 Linux 实测记录已补入 |
+| 提交目录截图 / 版本输出 | 以 `reports/evidence/` 的文本日志为主；截图可选 | 真实文本证据已生成（`day01-environment.txt` + Linux `00`–`15` 日志）；**PNG 截图仍未采集** |
 
-关于“成功创建仓库”的诚实说明：本次交付是把 ChatGPT 的 Day 01 任务直接落在一个 Windows 工作区仓库里，**没有**在 WSL 的 `~/Binary-Security-Lab` 再建一份，也没有在 Linux 上执行 `uname -m`、`gcc --version` 等命令。等 WSL 恢复后，按第 4 节运行 `env_check.sh` 即得到真实的 Day 01 输出；如果当时环境与本次不同，请以脚本输出的实际版本为准。
+关于“成功创建仓库”的诚实说明：本次交付是把 ChatGPT 的 Day 01 任务直接落在一个 Windows 工作区仓库里，**没有**在 WSL 的 `~/Binary-Security-Lab` 再建一份；2026-12-29 在 WSL 中通过挂载路径 `/mnt/d/develop/dsh/PROGRAM/Binary-Security-Lab` 执行了环境检查与全部验证，真实版本以 `reports/evidence/day01-environment.txt` 为准。目录语义与原计划一致，只是位置不同。
 
 ## 7. 安全边界
 
@@ -212,7 +213,7 @@ bash scripts/verify_linux.sh
 
 ## 8. 下一步
 
-1. 按 `MANUAL_VERIFICATION.md` 恢复 WSL，运行 `bash scripts/env_check.sh`，确认 `reports/evidence/day01-environment.txt` 生成且必需工具齐全。
-2. 如缺工具，运行 `bash scripts/setup_linux.sh --apt` 与 `bash scripts/setup_linux.sh`。
-3. 运行 `bash scripts/verify_linux.sh`，把 `reports/evidence/linux/summary.txt` 的结果回填到 `research-log.md` 与报告。
-4. 进入第 1 周：读 [`week01-elf-basics.md`](week01-elf-basics.md)，用 `readelf` 和 ELFScope 对照观察同一个可执行文件。
+1. **已完成（2026-12-29）**：WSL 已恢复，`bash scripts/env_check.sh` 与 `bash scripts/verify_linux.sh` 已实际运行；`reports/evidence/day01-environment.txt` 与 `reports/evidence/linux/summary.txt`（`RESULT: PASS (26 checks passed, 0 failed)`）均已生成，结果已回填 `research-log.md` 与 `reports/`。
+2. 如需复查环境或工具版本变化，重跑 `bash scripts/env_check.sh` 与 `bash scripts/verify_linux.sh`，以新的日志为准；若缺工具，再用 `bash scripts/setup_linux.sh --apt` / `bash scripts/setup_linux.sh`。
+3. 进入第 1 周：读 [`week01-elf-basics.md`](week01-elf-basics.md)，用 `readelf` 和 ELFScope 对照观察同一个可执行文件（真实 Linux 观察见 `03`–`07` 日志）。
+4. 仍可选的后续事项：手动多次运行 `layout_demo` 观察 ASLR（脚本只运行一次）；采集真实终端 PNG（当前为 0 张）；把仓库推到 GitHub 让 Actions 实际运行（当前未跑）。

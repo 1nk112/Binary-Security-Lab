@@ -1,0 +1,40 @@
+test_compare_markdown (test_elfscope.TestCLI.test_compare_markdown) ... ok
+test_compare_text_and_json (test_elfscope.TestCLI.test_compare_text_and_json) ... ok
+test_info_json (test_elfscope.TestCLI.test_info_json) ... ok
+test_info_text_and_markdown (test_elfscope.TestCLI.test_info_text_and_markdown) ... ok
+test_inventory_json_markdown_and_text (test_elfscope.TestCLI.test_inventory_json_markdown_and_text) ... ok
+test_inventory_single_file_semantics (test_elfscope.TestCLI.test_inventory_single_file_semantics) ... ok
+test_launcher_script_entrypoint (test_elfscope.TestCLI.test_launcher_script_entrypoint) ... ok
+test_launcher_script_version (test_elfscope.TestCLI.test_launcher_script_version) ... ok
+test_missing_file_returns_1 (test_elfscope.TestCLI.test_missing_file_returns_1) ... ok
+test_missing_inventory_root_returns_1 (test_elfscope.TestCLI.test_missing_inventory_root_returns_1) ... ok
+test_security_text_markdown_and_json (test_elfscope.TestCLI.test_security_text_markdown_and_json) ... ok
+test_describe_is_json_serialisable (test_elfscope.TestELFParser.test_describe_is_json_serialisable) ... ok
+test_dynamic_entries (test_elfscope.TestELFParser.test_dynamic_entries) ... ok
+test_elf32_big_endian (test_elfscope.TestELFParser.test_elf32_big_endian) ... ok
+test_elf32_little_endian (test_elfscope.TestELFParser.test_elf32_little_endian) ... ok
+test_elf64_pie_header_and_metadata (test_elfscope.TestELFParser.test_elf64_pie_header_and_metadata) ... ok
+test_exec_weak_fixture_statuses (test_elfscope.TestELFParser.test_exec_weak_fixture_statuses) ... ok
+test_healthy_exec_full_protections (test_elfscope.TestELFParser.test_healthy_exec_full_protections) ... ok
+test_missing_gnu_stack_reports_unknown_nx (test_elfscope.TestELFParser.test_missing_gnu_stack_reports_unknown_nx) ... ok
+test_pie_flag_and_interpreter_variants (test_elfscope.TestELFParser.test_pie_flag_and_interpreter_variants) ... ok
+test_program_headers_and_load_mapping (test_elfscope.TestELFParser.test_program_headers_and_load_mapping) ... ok
+test_rpath_runpath_and_textrel (test_elfscope.TestELFParser.test_rpath_runpath_and_textrel) ... ok
+test_sections_names_types_and_links (test_elfscope.TestELFParser.test_sections_names_types_and_links) ... ok
+test_selected_symbols (test_elfscope.TestELFParser.test_selected_symbols) ... ok
+test_shared_object_stripped (test_elfscope.TestELFParser.test_shared_object_stripped) ... ok
+test_symbol_tables (test_elfscope.TestELFParser.test_symbol_tables) ... ok
+test_bad_class_is_rejected (test_elfscope.TestErrors.test_bad_class_is_rejected) ... ok
+test_bad_endianness_is_rejected (test_elfscope.TestErrors.test_bad_endianness_is_rejected) ... ok
+test_inventory_handles_corrupt_elf (test_elfscope.TestErrors.test_inventory_handles_corrupt_elf) ... ok
+test_looks_like_elf (test_elfscope.TestErrors.test_looks_like_elf) ... ok
+test_missing_file (test_elfscope.TestErrors.test_missing_file) ... ok
+test_non_elf_is_rejected (test_elfscope.TestErrors.test_non_elf_is_rejected) ... ok
+test_section_table_outside_file (test_elfscope.TestErrors.test_section_table_outside_file) ... ok
+test_too_small_is_rejected (test_elfscope.TestErrors.test_too_small_is_rejected) ... ok
+test_truncated_program_header_table (test_elfscope.TestErrors.test_truncated_program_header_table) ... ok
+
+----------------------------------------------------------------------
+Ran 35 tests in 1.171s
+
+OK

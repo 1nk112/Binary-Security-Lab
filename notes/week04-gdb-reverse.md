@@ -2,7 +2,7 @@
 
 > **本周研究问题**：如何用反汇编和 GDB 证明“返回地址偏移为 72”、观察调用过程，并解释 saved-RIP 被写成 `0x4242424242424242` 后 `ret` 为什么会崩溃？
 >
-> **验证状态**：本周全部结论依赖真实 GDB 运行。`experiments/stack_overflow/gdb/` 与 `experiments/format_string/gdb/` 中的脚本已按约定准备，但**尚未在 Linux 上执行（WSL 暂不可用）**。文中的寄存器值、偏移、脚本输出均为设计目标/预期，实际以 `reports/evidence/linux/13-*.log` 等证据为准。
+> **验证状态（2026-12-29 更新）**：三个 GDB 脚本已在 WSL2 Ubuntu 24.04.5 的 Linux 目标上实际运行，全部输出 `GDB_EVIDENCE_OK` sentinel：`13-gdb-stack-overflow.log`（saved-RIP 槽 `0x4242...`，`$rip = 0x4012b2` 停在 `ret`，`bt #1 = 0x4242...`）、`14-gdb-stack-frame.log`（`rbp-&name = 0x40`、`rbp+8-&name = 0x48`）、`15-gdb-format.log`（`vprintf` 处 SysV `va_list` 首个变参 = `&g_authorized`）。文中的寄存器值、偏移与脚本输出以这些日志为准；Windows PE 干跑仅作补充。
 
 ## 1. 静态分析与动态分析
 
@@ -22,11 +22,11 @@
 ```asm
 # AT&T（GNU 默认）：源在前、目的在后，寄存器带 % 前缀
 mov    %rsp, %rbp
-sub    $0x50, %rsp
+sub    $0x40, %rsp
 
 # Intel：目的在前、源在后，寄存器不带 % 前缀
 mov    rbp, rsp
-sub    rsp, 0x50
+sub    rsp, 0x40
 ```
 
 本笔记与实验脚本统一使用 **Intel 语法**：
@@ -43,38 +43,39 @@ objdump -d -M intel build/stack_overflow/vulnerable
 
 ## 3. 一个 x86-64 函数的典型骨架
 
-以 `handle_input` 为例，`-O0 -fno-omit-frame-pointer` 下大致会看到：
+以 `handle_input` 为例，`-O0 -fno-omit-frame-pointer` 下，`13-gdb-stack-overflow.log` 中的真实反汇编（省略部分指令）是：
 
 ```asm
-handle_input:
-    push   rbp                  ; 保存调用者的 rbp
-    mov    rbp, rsp             ; 建立当前栈帧
-    sub    rsp, 0x50            ; 为局部变量和调用对齐留空间
-    ...
-    lea    rax, [rbp-0x40]      ; name 的地址：rbp-0x40
-    mov    edx, 0x100           ; read 的第三个参数：256
-    mov    rsi, rax             ; read 的第二个参数：name
-    mov    edi, 0x0             ; read 的第一个参数：STDIN_FILENO
-    call   read@plt
-    ...
-    lea    rax, [rbp-0x40]
-    mov    rsi, rax             ; printf 的第二个参数：name
-    lea    rdi, [rip+...]       ; printf 的第一个参数：格式串
-    call   printf@plt
-    ...
-    leave                       ; mov rsp, rbp; pop rbp
-    ret                         ; 弹出返回地址到 rip
+0x0000000000401255 <+0>:  endbr64
+0x0000000000401259 <+4>:  push   rbp                  ; 保存调用者的 rbp
+0x000000000040125a <+5>:  mov    rbp,rsp             ; 建立当前栈帧
+0x000000000040125d <+8>:  sub    rsp,0x40            ; 为 name[64] 留空间
+...
+0x000000000040127a <+37>: lea    rax,[rbp-0x40]      ; name 的地址：rbp-0x40
+0x000000000040127e <+41>: mov    edx,0x100           ; read 的第三个参数：256
+0x0000000000401283 <+46>: mov    rsi,rax             ; read 的第二个参数：name
+0x0000000000401286 <+49>: mov    edi,0x0             ; read 的第一个参数：STDIN_FILENO
+0x000000000040128b <+54>: call   0x401100 <read@plt>
+...
+0x0000000000401295 <+64>: lea    rax,[rbp-0x40]
+0x0000000000401299 <+68>: mov    rsi,rax             ; printf 的第二个参数：name
+0x000000000040129c <+71>: mov    edi,0x40205b        ; printf 的第一个参数：格式串
+0x00000000004012a1 <+76>: mov    eax,0x0
+0x00000000004012a6 <+81>: call   0x4010f0 <printf@plt>
+...
+0x00000000004012b1 <+92>: leave                      ; mov rsp, rbp; pop rbp
+0x00000000004012b2 <+93>: ret                        ; 弹出返回地址到 rip
 ```
 
-> 上面是**结构示意**，不是从本仓库目标里摘录的真实输出。真实指令顺序、偏移和寄存器使用以 `objdump -d -M intel` 与 `disassemble handle_input` 为准；GCC 可能插入 `endbr64`、用 `mov`/`lea` 的不同组合，或把 `sub rsp` 的大小调整为满足 16 字节对齐。你只需抓住 `lea ..., [rbp-0x40]`、`call read`、`leave; ret` 这几个关键点。
+> 上面是 `13` 日志中的**真实反汇编摘录**（省略了 write/错误分支等指令），不是泛化的结构示意。完整指令见日志第 4–34 行。编译器插入了 `endbr64`，链接为固定地址的 `read@plt`/`printf@plt`，`sub rsp` 为 `0x40`。关键点是 `lea ..., [rbp-0x40]`、`call read`、`call printf`、`leave; ret`。
 
-从这份骨架可以读出：
+从这份真实反汇编可以读出：
 
 - `name` 的地址是 `rbp-0x40`，即 `rbp` 下方 64 字节；
 - `saved rbp` 在 `[rbp]`，`saved rip` 在 `[rbp+8]`；
 - 所以 `name` 到 `saved rip` 的距离是 `0x40 + 8 = 0x48 = 72`。
 
-这正是第 3 周“偏移 72”的来源。但“骨架”只是预期，必须在真实编译产物上确认。
+这正是第 3 周“偏移 72”的来源，并由 `14` 日志的 `rbp-&name=0x40`、`rbp+8-&name=0x48` 实测确认。
 
 ## 4. GDB 常用命令速查
 
@@ -144,7 +145,7 @@ gdb -q -batch -x experiments/format_string/gdb/inspect_vprintf.gdb \
   --args build/format_string/vulnerable
 ```
 
-脚本内部会自行 `run < ...`，不需要在命令行再给输入。`scripts/verify_linux.sh` 会捕获这些命令的输出，并分别按前缀 `GDB_EVIDENCE_OK: stack_overflow`、`GDB_EVIDENCE_OK: stack_frame`、`GDB_EVIDENCE_OK: format_string` 检查 sentinel。**Linux 目标上尚未执行，Linux 的脚本输出待生成。**
+脚本内部会自行 `run < ...`，不需要在命令行再给输入。`scripts/verify_linux.sh` 会捕获这些命令的输出，并分别按前缀 `GDB_EVIDENCE_OK: stack_overflow`、`GDB_EVIDENCE_OK: stack_frame`、`GDB_EVIDENCE_OK: format_string` 检查 sentinel。**Linux 目标上已实际执行（2026-12-29），三个脚本均输出 sentinel 并通过**，日志为 `reports/evidence/linux/13-gdb-stack-overflow.log`、`14-gdb-stack-frame.log`、`15-gdb-format.log`。
 
 > **Windows GDB 8.3.1 干跑（MinGW PE 目标，非 Linux 验证）**：开发过程中用 TDM-GCC 编译了 MinGW PE 测试目标（`bsl_stack_vuln_win.exe`、`bsl_fmt_vuln_win.exe`），并在 Windows 的 GDB 8.3.1 上实际复跑了三个脚本。结果（详见 [`reports/evidence/windows-gdb-pe-dryrun.txt`](../reports/evidence/windows-gdb-pe-dryrun.txt)）：
 >
@@ -156,46 +157,48 @@ gdb -q -batch -x experiments/format_string/gdb/inspect_vprintf.gdb \
 >
 > 这些结果帮助确认脚本的控制流、sentinel 契约和偏移约定，**但不能替代 Linux x86-64 SysV 目标/ABI 的验证**；后者仍以 `reports/evidence/linux/13-*`、`14-*`、`15-*` 为准。
 
-### 5.1 `inspect_overflow.gdb` 预期看到什么
+### 5.1 `inspect_overflow.gdb` 实测看到什么
 
-预期（待 Linux 验证）：
+Linux 实测（`13` 日志，2026-12-29）：
 
-- 脚本先打印 `handle_input` 的反汇编，能看到 `sub rsp, ...`、`lea ..., [rbp-0x40]`、`call read`、`leave; ret` 之类的指令；
-- 脚本在 `handle_input` 的**原始入口**（`break *handle_input`，尚未执行序言）停住，此时 `[$rsp]` 就是 saved RIP 槽；脚本据此算出 `name` 槽（`$rsp - 72`）并打印两者；
-- `continue` 后程序执行到 `handle_input` 的 `ret`：`ret` 试图把 saved-RIP 槽里的 `0x4242424242424242` 装入 `rip`，该地址是非规范地址，触发异常；GDB 通常停在 `ret` 指令本身，而不是停在 `0x4242...`。Windows PE 干跑中 `$rip` 确实停在 `handle_input` 的 `retq`；Linux 上预期同样停在 `ret`，**待 Linux 实测**。
-- 崩溃时的关键证据是 **saved-RIP 槽（`[$rsp]`，或保存的 `$name_slot + 72`）等于 `0x4242424242424242`**，而不是 `$rip` 等于该值。此时 `$rbp` 可能已被 `leave` 恢复为 `0x4141414141414141`，`$rsp` 指向 saved-RIP 槽附近；以 GDB 实际输出为准。
-- 崩溃后脚本打印 `x/10gx $name_slot`：`name` 的 8 个 qword 为 `A`，接着的 saved RBP 为 `A*8`，再后面的 saved RIP 槽为 `0x4242424242424242`；
-- 脚本只有在 saved RIP 槽确实等于 `0x4242424242424242` 时才打印 sentinel；完整行是 `=== GDB_EVIDENCE_OK: stack_overflow ===`（`verify_linux.sh` 匹配前缀 `GDB_EVIDENCE_OK: stack_overflow`）。否则打印 `GDB_EVIDENCE_FAIL: ...` 并 `quit 1`。
+- 脚本先打印 `handle_input` 的反汇编：`sub rsp,0x40`、`lea rax,[rbp-0x40]`、`call read@plt`、`call printf@plt`、`leave`、`ret`（见第 3 节摘录）；
+- 脚本在 `handle_input` 的**原始入口**（`break *handle_input`，尚未执行序言）停住，此时 `[$rsp]` 就是 saved RIP 槽；脚本据此算出 `name` 槽（`$rsp - 72`）并打印两者。该次运行 `saved-RIP slot = 0x7fffffffe558`、`name slot = 0x7fffffffe510`（差 72）；
+- `continue` 后程序执行到 `handle_input` 的 `ret`（`0x4012b2`）：`ret` 试图把 saved-RIP 槽里的 `0x4242424242424242` 装入 `rip`，该地址是非规范地址，触发 `SIGSEGV`；GDB 停在 `ret` 指令本身（`$rip = 0x4012b2`），而不是停在 `0x4242...`；
+- 崩溃时的关键证据是 **saved-RIP 槽等于 `0x4242424242424242`**，而不是 `$rip` 等于该值。此时 `$rbp` 已被 `leave` 恢复为 `0x4141414141414141`，`$rsp = 0x7fffffffe558`，指向 saved-RIP 槽；
+- 崩溃后脚本打印从 `name` 开始的栈内容：`name` 的 8 个 qword 为 `A`，saved RBP 为 `A*8`，saved-RIP 槽为 `0x4242424242424242`；
+- 脚本只有在 saved RIP 槽确实等于 `0x4242424242424242` 时才打印 sentinel；Linux 日志末尾为 `=== GDB_EVIDENCE_OK: stack_overflow ===`（`verify_linux.sh` 匹配前缀 `GDB_EVIDENCE_OK: stack_overflow`）。否则打印 `GDB_EVIDENCE_FAIL: ...` 并 `quit 1`。
 
-崩溃时 `bt` 的输出可能不完整或出现 `??`，因为 saved RBP/RIP 已被破坏，调用链无法可靠回溯；不要只靠 `bt` 判断成功。Windows PE 干跑中 `bt` 的调用者帧显示 `#1 0x4242424242424242 in ?? ()`，同时提示栈已损坏；Linux 上 `bt` 的具体显示可能不同，以实际日志为准。
+崩溃时 `bt` 输出不完整：`13` 日志显示 `#0 0x4012b2 in handle_input`、`#1 0x4242424242424242 in ?? ()`，随后提示无法访问 `0x4141414141414149` 而停止。因为 saved RBP/RIP 已被破坏，不要只靠 `bt` 判断成功；关键证据是 saved-RIP 槽与 `$rip` 的位置。Windows PE 干跑也观察到 `#1 0x4242424242424242 in ?? ()`，但它是补充性非 Linux 证据。
 
-### 5.2 `inspect_frame.gdb` 预期看到什么
+### 5.2 `inspect_frame.gdb` 实测看到什么
 
-预期（待 Linux 验证）：
+Linux 实测（`14` 日志，2026-12-29）：
 
-- 程序用正常输入 `Alice` 运行：先在 `handle_input` 断点停住，随后在 `printf` 断点停住（从 `handle_input` 调用的那个 `printf`）；
-- 通过 `bt`/`up` 切回 `handle_input` 后，脚本打印 `$rbp`、`&name`、两者之差 `(long)$rbp - (long)&name`，以及 `(long)$rbp + 8 - (long)&name`；
-- 期望结果为 `0x40` 和 **`0x48`（72）**；脚本只在 `rbp - name == 0x40` 时打印 sentinel；
-- 脚本还打印 `x/12gx $rbp - 0x40`、`x/16bx &name`、`x/s &name`，可看到 `name` 的内容、紧邻的 saved RBP、以及 `[rbp+8]` 处的返回地址；
-- 完整 sentinel 行是 `=== GDB_EVIDENCE_OK: stack_frame ===`（`verify_linux.sh` 匹配前缀 `GDB_EVIDENCE_OK: stack_frame`）；否则打印 `GDB_EVIDENCE_FAIL: ...` 并 `quit 1`。
+- 程序用正常输入运行：先在 `handle_input`（`0x401261`）停住，随后在 `printf` 断点停住；
+- 通过 `bt`/`up` 切回 `handle_input` 后，脚本打印 `$rbp`、`&name`、两者之差，以及 `(long)$rbp + 8 - (long)&name`；
+- 实测结果为 `$1 = 0x7fffffffe550`（rbp）、`$2 = 0x7fffffffe510`（&name）、`$3 = 0x40`、`$4 = 0x48`（72）；脚本检查 `rbp - name == 0x40` 并通过；
+- 脚本还打印从 `name` 开始的栈、`x/16bx &name`、`x/s &name`：输入为 `Alice\n`，`name` 前 6 字节为 `41 6c 69 63 65 0a`；`[rbp]` 指向调用者栈帧，`[rbp+8]` 为 `0x4012d4`（`main` 中调用后的返回地址）；
+- Linux 日志末尾为 `=== GDB_EVIDENCE_OK: stack_frame ===`（`verify_linux.sh` 匹配前缀 `GDB_EVIDENCE_OK: stack_frame`）。
 
-如果 GDB 无法在 `printf` 处停住，可能是符号解析到了 PLT、被优化成别的调用，或输入未正确重定向；可按第 6 节手动复现并记录原因。
+该次运行的栈地址仅是示例，随 ASLR 变化；偏移 `0x40`/`0x48` 才是本周要确认的结构。如果 GDB 无法在 `printf` 处停住，可能是符号解析到了 PLT、被优化成别的调用或输入未正确重定向；可按第 6 节手动复现并记录。
 
-### 5.3 `inspect_vprintf.gdb` 预期看到什么
+### 5.3 `inspect_vprintf.gdb` 实测看到什么
 
-预期（待 Linux 验证）：
+Linux 实测（`15` 日志，2026-12-29）：
 
-- 脚本先在 `show_banner` 入口停住，`up` 到 `main` 记录 `&input`，再回到 `show_banner`；随后在 `vprintf` 入口停住，`$rdi` 指向格式串（此时是正常输入文本），`x/s $rdi` 可以看到格式串；
-- 脚本检查 `fmt == &input`（格式串不是字面量，而是 `main` 的用户输入缓冲区），以及 `ap` 的第一个 variadic 参数是否为 `&g_authorized`；`p/x &g_authorized` 给出可写数据区中 `g_authorized` 的运行时地址；
-- 脚本按 x86-64 SysV 的 `va_list` 布局（`gp_offset`/`fp_offset`/`overflow_arg_area`/`reg_save_area`）读取第一个 variadic 参数（`reg_save_area + gp_offset`），并确认它是 `&g_authorized`——与第 6 周 `%1$p`/`%1$hn` 的编号对应；
-- 脚本**不修改** `g_authorized`，只做上述检查；授权分支由第 6 周 `experiments/format_string/exploit.py` 实际触发；
-- 两个条件都通过时才打印 `=== GDB_EVIDENCE_OK: format_string ===`（`verify_linux.sh` 匹配前缀 `GDB_EVIDENCE_OK: format_string`）；任一不满足则打印 `GDB_EVIDENCE_FAIL: ...` 并 `quit 1`。**Linux 目标上尚未执行**。Windows GDB 8.3.1 的 MinGW PE 干跑能断在 `show_banner`/`vprintf`，但在 `ap[0].gp_offset` 处因 Windows x64 的 `va_list` 布局不是 SysV 结构而报错退出、无 sentinel；SysV `va_list` 检查待 Linux 目标验证。
+- 脚本先在 `show_banner` 入口停住，`up` 到 `main` 记录 `&input`，再回到 `show_banner`；随后在 `vprintf` 入口停住。该次运行 `main` 的缓冲区 `input` 地址为 `0x7fffffffe450`，`vprintf` 的 `format` 也是 `0x7fffffffe450`，`x/s` 显示 `Hello from the format-string lab!`；
+- 脚本检查 `fmt == &input`，并打印 `&g_authorized`；该次运行 `&g_authorized = 0x555555558030`，结合 `11` 日志的 ELF 偏移 `0x4030` 可推得 PIE 基址为 `0x555555554000`（`15` 日志本身只打印运行时地址，基址为推导值）；
+- 脚本按 x86-64 SysV 的 `va_list` 布局读取：`gp_offset = 0x8`、`fp_offset = 0x30`、`overflow_arg_area = 0x7fffffffe450`、`reg_save_area = 0x7fffffffe390`，首个 variadic 参数为 `0x555555558030`，等于 `&g_authorized`——与第 6 周 `%1$p`/`%1$hn` 的编号对应；
+- 脚本**不修改** `g_authorized`，只做上述检查；授权分支由 `experiments/format_string/exploit.py` 实际触发；
+- Linux 日志末尾为 `=== GDB_EVIDENCE_OK: format_string ===`（`verify_linux.sh` 匹配前缀 `GDB_EVIDENCE_OK: format_string`）。
+
+Windows GDB 8.3.1 的 MinGW PE 干跑能断在 `show_banner`/`vprintf`，但在 `ap[0].gp_offset` 处因 Windows x64 的 `va_list` 布局不是 SysV 结构而报错退出、无 sentinel；这是平台 ABI 差异，SysV `va_list` 检查已由 Linux 的 `15` 日志完成。
 
 `g_authorized` 是全局符号，在 GDB 中有调试信息时可直接 `p &g_authorized`；若符号不可见，检查是否用了 `-g`、是否在 `show_banner`/`main` 的符号上下文。
 
 ## 6. 手动走一遍
 
-如果批处理脚本失败，按下面方式交互式复现。**以下均为待 Linux 执行的步骤。**
+如果批处理脚本失败，按下面方式交互式复现。**以下为交互式复现步骤；三个脚本已在 Linux 上实际执行并留档（`13`–`15` 日志），手工操作得到的栈地址可能因 ASLR 而不同。**
 
 ### 6.1 先看反汇编（静态）
 
@@ -205,7 +208,7 @@ objdump -d -M intel build/stack_overflow/vulnerable | sed -n '/<win>:/,/^$/p'
 nm -n build/stack_overflow/vulnerable | grep -E ' (handle_input|win|main)$'
 ```
 
-预期（待 Linux 验证）：`win` 在 `.text` 中，有固定地址（非 PIE）；`handle_input` 中有 `call read` 和 `call printf`；`main` 中有 `call handle_input`。注意 `win` 正常流程不被调用，这是 ret2win 的前提。
+核对依据：`03` 日志记录 `win` 的符号值为 `0x401216`（非 PIE 固定地址）；`13` 日志的 `handle_input` 反汇编中有 `call read@plt` 与 `call printf@plt`；`14` 日志的 `handle_input` 栈帧 `#1` 返回地址 `0x4012d4` 位于 `main`，说明 `main` 调用了 `handle_input`。`win` 正常流程不被调用，这是 ret2win 的前提。`objdump`/`nm` 输出未单独留档，可重跑对照。
 
 ### 6.2 用正常输入确认栈帧
 
@@ -229,7 +232,7 @@ gdb -q ./build/stack_overflow/vulnerable
 
 如果 `break printf` 停在 `printf@plt` 或 libc 中的 `__printf`，`bt` 应能看到 `handle_input` 的帧；用 `up` 或 `frame 1` 切过去。若 `&name` 不可用（没有调试信息/符号），检查 Makefile 编译选项中的 `-g` 和是否编译了正确目标。
 
-预期（待 Linux 验证）：最后一行距离为 `0x48`；`&name` 与 `$rbp` 的差为 `0x40`；`[rbp]` 保存的是 `main` 的 `rbp`，`[rbp+8]` 是 `main` 中 `call handle_input` 的下一条指令地址。
+实测依据（`14` 日志）：最后一行距离为 `0x48`；`&name` 与 `$rbp` 的差为 `0x40`；`[rbp]` 为 `0x7fffffffe560`（更上层栈帧的 rbp），`[rbp+8]` 为 `0x4012d4`（`main` 中 `call handle_input` 的下一条指令）。手工运行时栈地址会变，结构关系不变。
 
 ### 6.3 用崩溃输入确认控制流
 
@@ -246,7 +249,7 @@ gdb -q ./build/stack_overflow/vulnerable
 (gdb) bt
 ```
 
-预期（待 Linux 验证）：程序停在 `handle_input` 的 `ret` 指令处；此时 `$rip` 指向 `ret`（不是 `0x4242...`），而 `ret` 要弹出的 saved-RIP 槽（`x/gx $rsp`，或崩溃前的 `name + 72`）为 `0x4242424242424242`；随后 `ret` 因非规范地址触发异常（Linux 上通常表现为 `SIGSEGV`）。`bt` 可能显示不完整的调用链。若 saved-RIP 槽不是 `0x4242...`，检查输入文件的字节数（72 个 `A` + 8 个 `B`，不要多/少换行）以及 `read` 是否读到了全部字节。
+实测依据（`13` 日志）：程序收到 `SIGSEGV`，停在 `handle_input` 的 `ret` 指令（`0x4012b2`）；此时 `$rip` 指向 `ret`（不是 `0x4242...`），而 saved-RIP 槽（`[0x7fffffffe558]`）为 `0x4242424242424242`；随后 `ret` 加载非规范地址触发异常。`bt` 显示 `#1 0x4242424242424242 in ?? ()` 后无法继续回溯。若 saved-RIP 槽不是 `0x4242...`，检查输入文件的字节数（72 个 `A` + 8 个 `B`，不要多/少换行）以及 `read` 是否读到了全部字节。
 
 ### 6.4 查看 `win` 与 PIE 差异
 
@@ -275,7 +278,7 @@ quit
 
 `verify_linux.sh` 只按前缀 `GDB_EVIDENCE_OK: stack_overflow` 等匹配；完整行中的 `===` 是给人看的装饰。`quit` 在 `-batch` 下不是必须，但显式结束更清楚。对于崩溃程序，脚本在 `run` 之后仍可继续执行 `info registers` 等命令；GDB 停住后，脚本会顺序执行到结尾。三个脚本的实际完整 sentinel 行见第 3 节表格。
 
-手工采集日志时（待 Linux 执行）：
+手工采集日志时（当前 `13`–`15` 已由 `verify_linux.sh` 生成；以下用于复现/额外实验）：
 
 ```bash
 # 在仓库根目录；GDB 的提示可能写到 stderr，记得 2>&1
@@ -283,7 +286,7 @@ quit
     --args build/stack_overflow/vulnerable; } 2>&1 | tee /tmp/gdb-stack.log
 ```
 
-一键验证会把它写到 `reports/evidence/linux/13-gdb-stack-overflow.log`（步骤 13–15；见 `scripts/verify_linux.sh`）。**目前这些日志都不存在**，不要用 `/tmp` 下的临时输出或手工转写的内容冒充证据。
+一键验证已生成 `reports/evidence/linux/13-gdb-stack-overflow.log`、`14-gdb-stack-frame.log`、`15-gdb-format.log`（步骤 13–15；见 `scripts/verify_linux.sh`）。手工采集的 `/tmp` 日志可用于调试，但不能冒充 `reports/evidence/linux/` 中的正式证据。
 
 ## 8. 常见问题
 
@@ -338,14 +341,14 @@ GDB 通过符号表知道 `win` 是 PIE 内的相对地址，运行时加上加�
 
 | 产出 | 位置 | 状态 |
 |---|---|---|
-| 栈溢出 GDB 脚本 | `experiments/stack_overflow/gdb/inspect_overflow.gdb` | Windows GDB 8.3.1 + MinGW PE 干跑：sentinel 通过，saved-RIP 槽 = `0x4242...`，`$rip` 停在 `retq`；**Linux 目标待执行并生成证据** |
-| 栈帧 GDB 脚本 | `experiments/stack_overflow/gdb/inspect_frame.gdb` | Windows GDB 8.3.1 + MinGW PE 干跑：sentinel 通过，`rbp - &name = 0x40`、`rbp + 8 - &name = 0x48`；**Linux 目标待执行并生成证据** |
-| 格式化字符串 GDB 脚本 | `experiments/format_string/gdb/inspect_vprintf.gdb` | Windows GDB 8.3.1 + MinGW PE 干跑：能断在 `show_banner`/`vprintf`，但在 `ap[0].gp_offset` 处因 Windows x64 `va_list` 布局不同报错退出、无 sentinel（预期 ABI 差异）；**SysV `va_list` 检查待 Linux 验证** |
+| 栈溢出 GDB 脚本 | `experiments/stack_overflow/gdb/inspect_overflow.gdb` | Linux sentinel PASS（`13`）：saved-RIP 槽 = `0x4242...`，`$rip = 0x4012b2` 停在 `ret`；Windows PE 干跑为补充 |
+| 栈帧 GDB 脚本 | `experiments/stack_overflow/gdb/inspect_frame.gdb` | Linux sentinel PASS（`14`）：`rbp - &name = 0x40`、`rbp + 8 - &name = 0x48`；Windows PE 干跑为补充 |
+| 格式化字符串 GDB 脚本 | `experiments/format_string/gdb/inspect_vprintf.gdb` | Linux sentinel PASS（`15`）：`fmt == &input`，SysV `va_list` 首个变参 = `&g_authorized`；Windows PE 干跑因 ABI 差异无 sentinel，属预期 |
 | GDB 输入夹具 | `experiments/stack_overflow/gdb/{overflow_input.bin,safe_input.txt}`、`experiments/format_string/gdb/safe_input.txt` | 已就绪并核对：`overflow_input.bin` 为 80 字节（`A*72 + B*8`），栈 `safe_input.txt` 为 `Alice\n`，格式化字符串 `safe_input.txt` 为 34 字节正常文本 |
-| GDB 证据日志 | `reports/evidence/linux/13-gdb-stack-overflow.log`、`14-gdb-stack-frame.log`、`15-gdb-format.log` | **待 Linux 生成** |
+| GDB 证据日志 | `reports/evidence/linux/13-gdb-stack-overflow.log`、`14-gdb-stack-frame.log`、`15-gdb-format.log` | 已生成（2026-12-29） |
 
 ## 11. 下一步
 
-1. 在 WSL 中运行三个 GDB 脚本，确认 sentinel（`GDB_EVIDENCE_OK: stack_overflow` / `stack_frame` / `format_string`）与关键行（saved-RIP 槽 = `0x4242...` 且 `$rip` 停在 `ret`、距离 `0x48`、`vprintf` 处的 `fmt == &input` 且第一个 variadic 参数为 `&g_authorized`）。
-2. 将实际输出片段（而非本笔记的预期）摘入 `reports/stack-overflow-analysis.md` 和 `reports/format-string-analysis.md`。
+1. 三个 GDB 脚本已在 WSL/Linux 上运行，sentinel 全部 PASS（`13`–`15` 日志）；关键行已核对：saved-RIP 槽 = `0x4242...` 且 `$rip` 停在 `ret`、距离 `0x48`、`vprintf` 处 `fmt == &input` 且首个变参为 `&g_authorized`。
+2. 正式报告 [`reports/stack-overflow-analysis.md`](../reports/stack-overflow-analysis.md) 与 [`reports/format-string-analysis.md`](../reports/format-string-analysis.md) 已使用这些证据。
 3. 进入第 5 周：[`week05-exploit-pwntools.md`](week05-exploit-pwntools.md)，把“能崩溃”变成“能可靠地跳到 `win`”。

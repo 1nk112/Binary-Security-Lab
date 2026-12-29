@@ -6,7 +6,7 @@
 - [`reports/format-string-analysis.md`](../../reports/format-string-analysis.md)
 - [`reports/mitigation-analysis.md`](../../reports/mitigation-analysis.md)
 
-## 栈帧与 ret2win（设计布局）
+## 栈帧与 ret2win（Linux 实测布局）
 
 ```text
 高地址
@@ -39,5 +39,6 @@ show_banner(input, &g_authorized)
                                      -> 打印 "[+] Access granted." 与 lab flag
 ```
 
-> 以上为设计与预期路径；Linux 动态运行结果尚未产生，详见各实验 README 与 `reports/evidence/`。
-> Windows 上只完成了 ELFScope 工具测试和临时 PE 的 GDB 烟雾测试，均不是 Linux 验证。
+> **实测（2026-12-29，WSL2 Ubuntu 24.04.5 / GCC 13.3.0）**：上述两条路径均已在 Linux 上成功运行——栈实验 offset 72、ret `0x40101a`、win `0x401216`，GDB sentinel 通过；格式串泄露 `%1$p`（示例 `0x63249763b030`）与 `/proc/<pid>/maps` 基址一致，`%4919c%1$hn` 后 `[+] Access granted.` 从字节 4920 开始并读出 flag。详见 [`reports/evidence/linux/`](../../reports/evidence/linux/)、[`09`](../../reports/evidence/linux/09-stack-exploit.log)、[`11`](../../reports/evidence/linux/11-format-exploit.log)、[`13`](../../reports/evidence/linux/13-gdb-stack-overflow.log)–[`15`](../../reports/evidence/linux/15-gdb-format.log)。
+>
+> Windows 上的 ELFScope 工具测试与临时 PE GDB 烟雾测试保留为补充证据，均不是 Linux 验证。地址会随 ASLR 变化。

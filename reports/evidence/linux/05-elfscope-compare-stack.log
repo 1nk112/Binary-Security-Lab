@@ -1,0 +1,52 @@
+# ELFScope comparison
+
+- A: `build/stack_overflow/vulnerable`
+- B: `build/stack_overflow/fixed`
+
+## ELF metadata
+
+| Property | A | B |
+|---|---|---|
+| Class | ELF64 | ELF64 |
+| Type | ET_EXEC | ET_DYN |
+| Machine | EM_X86_64 | EM_X86_64 |
+| Entry | 0x401130 | 0x11d0 |
+| Interpreter | /lib64/ld-linux-x86-64.so.2 | /lib64/ld-linux-x86-64.so.2 |
+| Build ID | 22ee488adc3086cbf063c9d9590308039cfc683f | 788596c3e63a3ce0fce3c0c6c5482942bd223377 |
+| Stripped | no | no |
+
+## Protection checks
+
+| Check | A | B |
+|---|---|---|
+| PIE | disabled | enabled |
+| NX | disabled | enabled |
+| Stack Canary | disabled | enabled |
+| RELRO | none | full |
+| FORTIFY | disabled | enabled |
+| Stripped | no | no |
+| BIND_NOW | no | yes |
+| Executable stack | yes | no |
+| RPATH | none | none |
+| RUNPATH | none | none |
+| TEXTREL | disabled | disabled |
+| W+X segment | none | none |
+
+## Dynamic dependencies
+
+| A | B |
+|---|---|
+| `libc.so.6` | `libc.so.6` |
+
+## Key differences
+
+- `type`: `ET_EXEC` -> `ET_DYN`
+- `entry`: `0x401130` -> `0x11d0`
+- `build_id`: `22ee488adc3086cbf063c9d9590308039cfc683f` -> `788596c3e63a3ce0fce3c0c6c5482942bd223377`
+- PIE: `disabled` -> `enabled`
+- NX: `disabled` -> `enabled`
+- Stack Canary: `disabled` -> `enabled`
+- RELRO: `none` -> `full`
+- FORTIFY: `disabled` -> `enabled`
+- BIND_NOW: `no` -> `yes`
+- Executable stack: `yes` -> `no`

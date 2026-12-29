@@ -2,7 +2,7 @@
 
 > **本周研究问题**：当用户输入被当作 `printf` 的 format string 时，为什么可以泄露地址、甚至改写内存？为什么这个漏洞在 PIE、Canary、NX、Full RELRO 全部开启时依然能成功？
 >
-> **验证状态**：`src/format_string/{vulnerable,fixed}.c`、`experiments/format_string/exploit.py`、`check_fixed.py` 与 GDB 脚本已就绪（本笔记已按落盘版本核对）。**所有运行结果尚未在 Linux 上取得（WSL 暂不可用）**；下文中的地址、`Access granted`、flag 输出均为设计预期，实际以 `reports/evidence/linux/11-format-exploit.log`、`12-format-fixed-check.log`、`15-gdb-format.log` 为准。
+> **验证状态（2026-12-29 更新）**：漏洞版、修复版、Exploit、修复检查与 GDB 脚本均已在 WSL2 Ubuntu 24.04.5 上实际运行。`11-format-exploit.log` 记录 `g_authorized` 偏移 `0x4030`、`%1$p` 泄露 `0x63249763b030`（PIE base `0x632497637000`，与 `/proc/<pid>/maps` 一致）、`%4919c%1$hn` 写入后 `[+] Access granted.` 从第 4920 字节开始并打印 flag；`12-format-fixed-check.log` 记录修复版两个 probe 逐字回显、只有 `Access denied`、exit 0；`15-gdb-format.log` 记录 SysV `va_list` 首个变参等于 `&g_authorized`。地址均为当次运行示例（ASLR）。
 
 ## 1. 漏洞来自哪里
 
@@ -74,7 +74,7 @@ glibc 支持“位置参数”写法 `%n$...`（POSIX 也有定义）：
 - `%2$p`：第 2 个 variadic 参数（本程序没有显式传入；会从寄存器保存区/栈上取到别的值，不要依赖）；
 - `%1$s`：把第 1 个参数当字符串地址解引用（本项目不需要）。
 
-因此发送 `%1$p` 时，程序会打印 `&g_authorized` 的十六进制地址，然后因为 `g_authorized` 仍为 0，走 `[-] Access denied.` 分支。
+因此发送 `%1$p` 时，程序会向 stdout 打印 `&g_authorized` 的十六进制地址；因为 `g_authorized` 仍为 0，随后应走 `[-] Access denied.` 分支。`11` 日志记录了脚本解析出的泄露值 `0x63249763b030`（当次运行示例；减去 ELF 偏移 `0x4030` 得到 PIE base `0x632497637000`），但 run 1 的完整 stdout 未逐字保存；`[-] Access denied.` 是该分支的代码行为。
 
 ### 用 PIE 符号偏移验证泄露
 
@@ -131,9 +131,9 @@ printf("%10c%hn", 'X', &n);   // 输出 10 个字符，n = 10
 
 数值关系：`0x1337 = 1×4096 + 3×256 + 3×16 + 7 = 4096 + 768 + 48 + 7 = 4919`。
 
-`%c` 会消耗一个 variadic 参数（这里第 1 个参数 `&g_authorized` 的整数值被当作字符输出），`%1$hn` 再按位置 1 取同一个参数作为指针。`printf` 的输出在 `%4919c` 时先输出 4919 个字符，`%hn` 写入 4919，`va_end` 之后 `putchar('\n')` 再输出换行。
+`%c` 会消耗一个 variadic 参数（这里第 1 个参数 `&g_authorized` 的整数值被当作字符输出），`%1$hn` 再按位置 1 取同一个参数作为指针。`printf` 的输出在 `%4919c` 时先输出 4919 个字符，`%hn` 写入 4919，`va_end` 之后 `putchar('\n')` 再输出换行。`11` 日志实际确认 `%4919c` 输出了 4919 字节，`[+] Access granted.` 从第 4920 字节开始。
 
-> **关于混用位置参数**：按 POSIX，同一格式串中混用位置（`%n$...`）与非位置转换属未定义行为（`$` 位置写法本身也不是 ISO C 标准的一部分，而是 POSIX/glibc 扩展）；`%4919c%1$hn` 正是“顺序 `%c` + 位置 `%hn`”的混合写法。glibc 的实现接受这种组合，并通常把非位置的 `%c` 映射到第 1 个 variadic 参数，因此这里依赖的是 glibc/x86-64 的具体行为；脚本也通过“`[+] Access granted.` 必须从第 4920 字节开始”的检查来验证真实字符数，而不是只相信格式串语义。本实验按 `docs/architecture.md` 契约使用 `%4919c%1$hn`；若在其它 libc 上出现异常，可尝试完全位置化的 `%1$4919c%1$hn`，并把结果记录到研究日志。实际是否按预期工作，**待 Linux 验证**。
+> **关于混用位置参数**：按 POSIX，同一格式串中混用位置（`%n$...`）与非位置转换属未定义行为（`$` 位置写法本身也不是 ISO C 标准的一部分，而是 POSIX/glibc 扩展）；`%4919c%1$hn` 正是“顺序 `%c` + 位置 `%hn`”的混合写法。glibc 的实现接受这种组合，并通常把非位置的 `%c` 映射到第 1 个 variadic 参数，因此这里依赖的是 glibc/x86-64 的具体行为；脚本也通过“`[+] Access granted.` 必须从第 4920 字节开始”的检查来验证真实字符数，而不是只相信格式串语义。本实验按 `docs/architecture.md` 契约使用 `%4919c%1$hn`；**2026-12-29 的 Linux（glibc 2.39）实测已确认该组合按预期工作**（`11` 日志）。若在其它 libc 上出现异常，可尝试完全位置化的 `%1$4919c%1$hn`，并把结果记录到研究日志。
 
 ### 为什么用 `%hn` 而不是 `%n` / `%ln`
 
@@ -244,15 +244,17 @@ int main(void)
 
 两个 probe 都通过时打印 `[+] PASS: both payloads were echoed as ordinary data; the fixed target exited normally and only the denial path was printed.` 并返回 0；任一失败返回 1。`--timeout` 必须大于 0，否则返回 2。`scripts/verify_linux.sh` 步骤 `12-format-fixed-check` 还会断言日志中不出现 `[+] Access granted.`。
 
-## 7. 动手实验（待 Linux 执行）
+## 7. 动手实验（Linux 已实测；以下为复现命令）
+
+`verify_linux.sh` 已实际执行 `make all`、Exploit 与修复检查（`11`/`12` 日志）；手动复现：
 
 ```bash
-make all
+make clean all
 .venv/bin/python experiments/format_string/exploit.py
 .venv/bin/python experiments/format_string/check_fixed.py
 ```
 
-不用 pwntools 的手工观察（同样待 Linux 验证）：
+不用 pwntools 的手工观察（本轮证据由脚本采集；以下为可选复现）：
 
 ```bash
 echo '%1$p' | ./build/format_string/vulnerable
@@ -260,16 +262,16 @@ echo '%4919c%1$hn' | ./build/format_string/vulnerable
 echo '%4919c%1$hn' | ./build/format_string/fixed
 ```
 
-预期（待 Linux 验证）：
+实测结果与预期对照（以 `11`/`12` 日志为准）：
 
-- 第一条：先输出 `Enter banner text: `，随后是类似 `0x55...`/`0x56...` 的地址，然后是 `[-] Access denied.`。地址具体值每次可能不同（PIE + ASLR）。
-- 第二条：输出约 4919 个空格/一个字符，接着 `[+] Access granted.` 和 `FLAG{format_string_lab_local_only}`。
-- 第三条：修复版输出 `You said: %4919c%1$hn (length=11)`，随后 `[-] Access denied.`，不出现 flag。注意长度随输入而变；这里只是示意。
+- 泄露（`11`）：脚本记录泄露值 `0x63249763b030`，计算 PIE base `0x632497637000`，与 `/proc/<pid>/maps` 交叉核对一致；run 1 的完整 stdout 未逐字保存，`g_authorized` 仍为 0 时应走 `[-] Access denied.` 分支。地址每次运行可能不同（PIE + ASLR）；手工 `echo` 时输出格式可能略有差异。
+- 写入（`11`）：`%4919c` 实际输出 4919 字节，`[+] Access granted.` 从第 4920 字节开始，并输出 `FLAG{format_string_lab_local_only}`。
+- 修复版（`12`）：写入 probe `%4919c%1$hn` 输出 `You said: %4919c%1$hn (length=11)`，随后 `[-] Access denied.`，无 flag；泄露 probe `%1$p` 也逐字回显并 `length=4`、`Access denied`。
 
 `scripts/verify_linux.sh` 的步骤：
 
-- `11-format-exploit`：运行 `exploit.py`，断言日志中出现 `[+] Access granted.` 与 `FLAG{format_string_lab_local_only}`；
-- `12-format-fixed-check`：运行 `check_fixed.py`，断言日志中不出现 `[+] Access granted.`。
+- `11-format-exploit`：运行 `exploit.py`，断言日志中出现 `[+] Access granted.` 与 `FLAG{format_string_lab_local_only}`；已通过；
+- `12-format-fixed-check`：运行 `check_fixed.py`，断言日志中不出现 `[+] Access granted.`；已通过。
 
 ## 8. 本实验的边界：受控写 vs 完全任意写
 
@@ -347,15 +349,15 @@ FORTIFY 版本的 `printf`/`vprintf`（`__printf_chk` 等）在格式串位于�
 |---|---|---|
 | 漏洞版本源码 | `src/format_string/vulnerable.c` | 已就绪；含 FORTIFY 禁用守卫 |
 | 修复版本源码 | `src/format_string/fixed.c` | 已就绪 |
-| 两次启动的 Exploit | `experiments/format_string/exploit.py` | 已就绪（已核对）；待 Linux 运行 |
-| 修复版检查 | `experiments/format_string/check_fixed.py` | 已就绪（已核对）；待 Linux 运行 |
-| 实验说明 | `experiments/format_string/README.md` | 已落盘；命令、输出与脚本行为已核对；`%hn`/`%n`/`%ln` 字节数、类型不匹配与 POSIX/ISO C 边界说明已与 architecture/notes 对齐 |
+| 两次启动的 Exploit | `experiments/format_string/exploit.py` | Linux 实测成功（`11`）：泄露与 `/proc/maps` 一致、写入 0x1337、grant/flag、第 4920 字节检查通过 |
+| 修复版检查 | `experiments/format_string/check_fixed.py` | Linux 实测 PASS（`12`）：两个 probe 逐字回显、`length=4`/`length=11`、仅 `Access denied`、exit 0 |
+| 实验说明 | `experiments/format_string/README.md` | 已落盘并核对；`%hn`/`%n`/`%ln` 字节数、类型不匹配与 POSIX/ISO C 边界说明已对齐 |
 | 教学 flag | `experiments/format_string/flag.txt` | 已就绪：`FLAG{format_string_lab_local_only}`；两个脚本都会读取它 |
-| GDB 观察脚本 | `experiments/format_string/gdb/inspect_vprintf.gdb` | 已就绪；Windows GDB 8.3.1 在 MinGW PE 目标上能断在 `show_banner`/`vprintf`，但 Windows x64 `va_list` 布局不同，在 `ap[0].gp_offset` 处报错退出、无 sentinel（预期 ABI 差异）；**SysV `va_list` 检查待 Linux 验证** |
-| 运行证据 | `reports/evidence/linux/11-format-exploit.log`、`12-format-fixed-check.log`、`15-gdb-format.log` | **待 Linux 生成** |
+| GDB 观察脚本 | `experiments/format_string/gdb/inspect_vprintf.gdb` | Linux sentinel PASS（`15`）：SysV `va_list` 首个变参 = `&g_authorized`；Windows PE 干跑因 ABI 差异无 sentinel，属预期 |
+| 运行证据 | `reports/evidence/linux/11-format-exploit.log`、`12-format-fixed-check.log`、`15-gdb-format.log` | 已生成（2026-12-29） |
 
 ## 12. 下一步
 
-1. 在 WSL 中运行 Exploit、修复版检查和 GDB 脚本，记录实际泄露地址、PIE 基址、`g_authorized` 最终值。
-2. 把真实输出与结论写入 `reports/format-string-analysis.md`；在报告中明确“受控写”“非任意写”的边界，以及为什么其他保护没有阻止它。
+1. Exploit、修复版检查和 GDB 脚本已在 WSL/Linux 上运行；实际泄露地址 `0x63249763b030`、PIE base `0x632497637000`（当次示例）见 `11` 日志；`g_authorized` 最终值 `0x1337` 由 `11` 日志的授权分支与字节位置检查间接确认（未直接打印变量值），`12` 为修复版对照、`15` 为 GDB 参数观察。
+2. 真实输出与“受控写 vs 任意写”的边界已写入 [`reports/format-string-analysis.md`](../reports/format-string-analysis.md)。
 3. 进入第 7 周：[`week07-elfscope.md`](week07-elfscope.md)，把前面手工看到的保护机制与 ELF 结构用工具自动识别。

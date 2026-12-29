@@ -2,7 +2,7 @@
 
 > **本周研究问题**：如何把前 6 周手工使用的 `readelf`/`nm`/`checksec` 经验，变成一套可复用、可测试、能输出机器可读结果的 ELF 分析工具？
 >
-> **验证状态**：ELFScope 是纯 Python 标准库工具，Windows 上可运行。证据文件记录了 35 个 unittest 以及真实样本（含 ELF32 大端 SPARC）的 `inventory`/`security` CLI 输出；**Windows 单元测试结果以 [`reports/evidence/windows-tool-verification.txt`](../reports/evidence/windows-tool-verification.txt) 为准**；本笔记不代替证据文件下结论。Linux 上对真实编译目标运行 `info/security/compare/inventory` 属于 `scripts/verify_linux.sh` 步骤 03–07，**目前尚未执行（WSL 暂不可用）**。
+> **验证状态（2026-12-29 更新）**：ELFScope 是纯 Python 标准库工具，Windows 与 Linux 上均实际运行过。Linux（WSL2 Ubuntu 24.04.5）上 `verify_linux.sh` 的 `02`–`07` 步骤已完成：`02-elfscope-tests.log` 记录 **35 个 unittest OK**（1.171s）；`03`–`07` 记录真实编译目标的 `info`/`security`/`compare`/`inventory` 输出，保护矩阵与设计一致。Windows 上的 35 个 unittest 与真实样本 CLI（含 ELF32 大端 SPARC）记录在 [`reports/evidence/windows-tool-verification.txt`](../reports/evidence/windows-tool-verification.txt)，**Windows 单元测试结果以该文件为准**。本笔记的矩阵与差异以 [`reports/evidence/linux/`](../reports/evidence/linux/) 为准。
 
 ## 1. 为什么要自己写一个 ELF 工具
 
@@ -61,7 +61,7 @@ python3 tools/run_elfscope.py inventory PATH [--format text|markdown|json]
 - `1`：文件不存在/不可读、非 ELF、截断或畸形字段，或**单个文件**的 `inventory` 无法解析（错误信息以 `elfscope: error: ...` 形式写到 stderr，不把 traceback 当作唯一输出）；
 - `2`：命令行用法错误（由 `argparse` 返回）。
 
-示例（前两条需要先 `make all`，**待 Linux 验证**）：
+示例（前两条需要先 `make all`；以下命令已于 2026-12-29 在 Linux 上实际运行，结果见 `03`–`07` 日志）：
 
 ```bash
 # 单个目标的完整信息
@@ -132,9 +132,9 @@ ELF32 与 ELF64 的结构体字段宽度和顺序不同，大端/小端的多字
 
 但它们是**启发式**：没有反汇编确认某个函数是否真的使用了 Canary/Checked 版本，也没有判断 RPATH 是否真的可被利用。报告里应把 ELFScope 结果与 `readelf`、反汇编、实际运行相互印证。
 
-### 预期保护矩阵（待 Linux 验证）
+### 实测保护矩阵（2026-12-29）
 
-根据 `Makefile` 的编译矩阵，预期 `elfscope security` 对 5 个目标的判定为：
+`04-elfscope-security.log` 对 5 个目标的实测结果（与 `Makefile` 设计一致）：
 
 | 目标 | PIE | NX | Canary | RELRO | FORTIFY |
 |---|---|---|---|---|---|
@@ -144,7 +144,7 @@ ELF32 与 ELF64 的结构体字段宽度和顺序不同，大端/小端的多字
 | `format_string/fixed` | enabled | enabled | enabled | full | enabled |
 | `memory_layout/layout_demo` | disabled | enabled | disabled | none | disabled |
 
-> 这是依据编译选项的**设计预期**，不是实测矩阵；FORTIFY 的 `_chk` 符号可能因优化、内联或 GCC 版本而变化（例如 `layout_demo` 没有使用需要 fortify 的典型调用）。请以 Linux 上 `elfscope security` 与 `readelf` 的实际输出为准；如某格与预期不同，优先检查优化是否把调用化简掉，而不是直接改结论。
+> 该日志还记录了每个判定的 evidence，例如 PIE 的 `e_type is ET_EXEC` / `ET_DYN + PT_INTERP + DF_1_PIE`、NX 的 `PT_GNU_STACK has PF_X` / `lacks PF_X`、Canary 的 `symbols: __stack_chk_fail`、RELRO 的 `PT_GNU_RELRO + BIND_NOW` / `no PT_GNU_RELRO segment`、FORTIFY 的 `fortified symbols: __printf_chk` / `no __*_chk symbols found (heuristic)`。`07` 日志的 `inventory build` 同样识别出这 5 个 ELF（0 个跳过、0 个解析错误）。FORTIFY 仍是启发式，不能替代反汇编确认。
 
 ## 6. 四种输出与 JSON 结构
 
@@ -169,14 +169,11 @@ ELF32 与 ELF64 的结构体字段宽度和顺序不同，大端/小端的多字
 
 > 字段与 JSON schema 的完整定义见 `tools/README.md`；这里只列结构要点。写报告引用 JSON 时，建议固定使用一个版本的输出，并在 README 中说明。
 
-`compare` 可以看到 vulnerable/fixed 的哪些差异？例如栈溢出目标应出现：
+`compare` 的 Linux 实测结果（`05`/`06` 日志）：
 
-- `Type`: `ET_EXEC` → `ET_DYN`（或 `EXEC` → `DYN` 的显示值）；
-- `Interpreter`: `(none)` → `/lib64/ld-linux-x86-64.so.2`（具体路径以系统为准）；
-- `PIE`：disabled → enabled；`NX`：disabled → enabled；`Canary`：disabled → enabled；`RELRO`：none → full；`FORTIFY`：disabled → enabled；
-- 依赖库可能相同，`Build ID` 不同（每次构建不同）。
-
-格式化字符串目标的 compare 则应主要体现 **FORTIFY: disabled → enabled**，其余保护相同——这正好对应第 6 周的论点：**保护机制不是这个漏洞的根因修复**。若 compare 发现其它字段也与预期不符（例如 `format_string/vulnerable` 的 `RELRO` 不是 full），应先检查实际编译选项和工具解析，而非照抄预期。
+- 栈溢出目标 `05-elfscope-compare-stack.log`：`Type` `ET_EXEC` → `ET_DYN`；`Entry` `0x401130` → `0x11d0`；`Build ID` 不同（`22ee488a…` → `788596c3…`）；`PIE` disabled → enabled、`NX` disabled → enabled、`Canary` disabled → enabled、`RELRO` none → full、`FORTIFY` disabled → enabled、`BIND_NOW` no → yes、`Executable stack` yes → no。两者都有 `/lib64/ld-linux-x86-64.so.2` 解释器，依赖库同为 `libc.so.6`；`vulnerable` 是非 PIE 但仍是动态链接的 ET_EXEC，所以解释器并非“从无到有”。
+- 格式化字符串目标 `06-elfscope-compare-format.log`：保护项中**只有 FORTIFY: disabled → enabled** 不同；其余 PIE/NX/Canary/RELRO 均为 enabled/full，`BIND_NOW` 均为 yes，依赖库同为 `libc.so.6`；元数据差异为 `Entry` 与 `Build ID`。这正好对应第 6 周的论点：**保护机制不是这个漏洞的根因修复**。
+- 若在其它构建上 compare 出现不同结果（例如 `format_string/vulnerable` 的 RELRO 不是 full），应先检查实际编译选项和工具解析，而非照抄本笔记。
 
 ## 7. 库存与错误处理
 
@@ -196,7 +193,7 @@ ELF32 与 ELF64 的结构体字段宽度和顺序不同，大端/小端的多字
 
 这些都是测试重点，也是“工具”和“一次性脚本”的区别。
 
-## 8. 测试：合成 ELF 与 Windows 验证
+## 8. 测试：合成 ELF、Windows 与 Linux 验证
 
 测试位于 `tests/test_elfscope.py`（三组：`TestELFParser`、`TestErrors`、`TestCLI`），使用标准库 `unittest`，不依赖 pytest；夹具由 `tests/elf_fixtures.py` 的 `build_elf(...)` 在测试运行时用 Python **现场构造**（不依赖网络、WSL 或 Linux GCC）。覆盖（见 `tools/README.md` 与 `docs/architecture.md` 第 6 节）：
 
@@ -222,7 +219,7 @@ python3 -m unittest discover -s tests -v   # 或 make test（Makefile 用 PYTHON
 
 `tests/test_elfscope.py` 会把 `tools/`、`tests/` 加入 `sys.path`，所以直接运行 `unittest discover` 即可。`make test` 是 Linux 侧的便捷方式（`Makefile` 依赖 `make`/`gcc`，并额外设置 `PYTHONPATH=tools`）；**Windows 上未安装 GNU make 时不可用，应使用 `py -3 -m unittest discover -s tests -v`**。
 
-> **Windows 单元测试结果以 [`reports/evidence/windows-tool-verification.txt`](../reports/evidence/windows-tool-verification.txt) 为准。** 该文件由 Lead 在 Windows 上实际运行后写入；本笔记只记录方法与观察要点，不代替证据文件下测试结论。Linux 上对真实目标的 CLI 检查则由 `verify_linux.sh` 步骤 02–07 执行，当前待 WSL 恢复。
+> **Windows 单元测试结果以 [`reports/evidence/windows-tool-verification.txt`](../reports/evidence/windows-tool-verification.txt) 为准**；Linux 结果以 [`reports/evidence/linux/02-elfscope-tests.log`](../reports/evidence/linux/02-elfscope-tests.log) 为准。Linux 上 `verify_linux.sh` 步骤 02–07 已执行：35 个测试 `Ran 35 tests in 1.171s ... OK`，并用真实编译目标生成了 `info`/`security`/`compare`/`inventory` 输出。本笔记记录方法与观察要点，不代替证据文件下结论。
 
 ## 9. 已知局限（写报告时要说明）
 
@@ -237,7 +234,7 @@ python3 -m unittest discover -s tests -v   # 或 make test（Makefile 用 PYTHON
 9. **性能/规模**：`inventory` 会递归读取并逐个解析文件；对超大目录/大文件没有专门优化；本项目规模足够。
 10. **JSON 稳定性**：字段是为了本项目和测试而设计的；对外部消费者而言，应在版本变化时检查 schema（以 `tools/README.md` 为准）。
 
-## 10. 动手与验证清单（待 Linux 执行）
+## 10. 动手与验证清单（Linux 已实测）
 
 ```powershell
 # Windows（PowerShell）：只跑纯 Python 工具测试，不需要 make/gcc
@@ -250,15 +247,15 @@ python3 -m unittest discover -s tests -v   # 或 make test（Makefile 依赖 mak
 bash scripts/verify_linux.sh               # 其中步骤 02–07 覆盖 ELFScope
 ```
 
-期望（待 Linux 验证）：
+2026-12-29 的实际结果：
 
-- `02-elfscope-tests` 日志包含 unittest 的 `Ran ... tests` 与结果汇总（以实际输出为准，本笔记不预判）；
-- `03-elfscope-info-stack-vuln` 的 info 输出包含文件摘要、program/section headers、dynamic、selected symbols、security；
-- `04-elfscope-security` 的矩阵与第 5 节的预期表一致（差异需分析原因）；
-- `05/06-compare-*` 的关键差异包含 PIE/NX/Canary/RELRO/FORTIFY，格式化字符串对照突出 FORTIFY；
-- `07-elfscope-inventory` 识别出 `build/` 下的 ELF 目标，报告非 ELF 跳过数量。
+- `02-elfscope-tests.log`：`Ran 35 tests in 1.171s`，`OK`；
+- `03-elfscope-info-stack-vuln.log`：包含文件摘要（16,192 bytes、SHA-256、ELF64、ET_EXEC、GCC 13.3.0）、program headers、section headers、dynamic、selected symbols 与 security；
+- `04-elfscope-security.log`：矩阵与第 5 节实测表一致；
+- `05-elfscope-compare-stack.log` / `06-elfscope-compare-format.log`：关键差异分别如第 6 节所述（栈目标 PIE/NX/Canary/RELRO/FORTIFY 均变化；格式目标只有 FORTIFY 变化）；
+- `07-elfscope-inventory.log`：`ELF files found: 5`、`Non-ELF files skipped: 0`、`Parse errors: 0`。
 
-实际结果出来后，请把**真实矩阵**和**命令输出摘录**写进 `reports/mitigation-analysis.md` 与 `research-log.md`，并更新本节的“待验证”。
+真实矩阵与命令输出已写入 [`reports/mitigation-analysis.md`](../reports/mitigation-analysis.md) 与 `research-log.md`。
 
 ## 11. 自测题
 
@@ -311,12 +308,12 @@ Partial：存在 `PT_GNU_RELRO`，加载后把 RELRO 区域设为只读，但延
 | ELFScope 包 | `tools/elfscope/` | 已实现（解析/分析/渲染/CLI） |
 | 便捷入口 | `tools/run_elfscope.py` | 已实现 |
 | 工具说明 | `tools/README.md` | 已就绪（字段、规则、局限已核对） |
-| 单元测试 | `tests/test_elfscope.py`、`tests/elf_fixtures.py` | 已就绪；证据文件记录 35 个 unittest 以及真实样本 CLI 运行（含 ELF32 大端 SPARC）；Windows 结果以证据文件为准；Linux 运行待执行 |
+| 单元测试 | `tests/test_elfscope.py`、`tests/elf_fixtures.py` | Linux 35 个 unittest OK（`02`）；Windows 35 个 unittest 与真实样本 CLI（含 ELF32 大端 SPARC）见 Windows 证据文件，以该文件为准 |
 | Windows 测试证据 | `reports/evidence/windows-tool-verification.txt` | 已落盘；包含 35 个 unittest 与真实样本 `inventory`/`security` CLI 输出；以该文件为准 |
-| Linux 真实目标输出 | `reports/evidence/linux/03-*.log` … `07-*.log` | **待 Linux 生成** |
+| Linux 真实目标输出 | `reports/evidence/linux/03-*.log` … `07-*.log` | 已生成（2026-12-29）；含实测矩阵、compare 与 inventory（5 个 ELF、0 错误） |
 
 ## 13. 下一步
 
-1. 查看 `reports/evidence/windows-tool-verification.txt`：核对 35 个 unittest 与真实样本 `inventory`/`security`（含 ELF32 大端 SPARC）的命令、退出码和输出；本笔记不抄写测试结论。
-2. WSL 恢复后，运行 `verify_linux.sh`，用真实 ELF 的保护矩阵核对第 5 节的预期表，并把差异写进研究日志。
+1. 查看 `reports/evidence/windows-tool-verification.txt`：核对 35 个 unittest 与真实样本 `inventory`/`security`（含 ELF32 大端 SPARC）的命令、退出码和输出；Linux 侧则看 `02`–`07` 日志。
+2. Linux 上的保护矩阵已与设计核对一致；若重新构建后不一致，先检查编译选项与工具解析，并把差异写进研究日志。
 3. 进入第 8 周：[`week08-mitigations.md`](week08-mitigations.md)，把 ELFScope 的输出与“这些保护为什么挡不住/能挡住什么”联系起来。

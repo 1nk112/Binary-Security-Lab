@@ -64,8 +64,8 @@ Binary-Security-Lab/
 │       ├── windows-tool-verification.txt
 │       ├── windows-c-syntax-check.txt      # Windows TDM-GCC -fsyntax-only，非 Linux 构建
 │       ├── windows-gdb-pe-dryrun.txt      # 补充性 Windows PE GDB 烟雾测试，非 Linux 验证
-│       ├── day01-environment.txt          # 待 Linux 环境补录
-│       └── linux/                          # 一键验证生成
+│       ├── day01-environment.txt          # Linux 实测环境（2026-12-29）
+│       └── linux/                          # 已生成：00–15 步骤日志与 summary.txt
 ├── notes/
 ├── screenshots/
 └── .github/workflows/ci.yml
@@ -75,7 +75,7 @@ Binary-Security-Lab/
 
 ## 3. 编译矩阵
 
-所有目标由根目录 `Makefile` 生成到 `build/` 下。构建必须允许无警告编译；漏洞版本中的故意不安全调用使用注释说明，不使用会阻断编译的 `-Werror`。
+所有目标由根目录 `Makefile` 生成到 `build/` 下。构建不得因普通警告失败；漏洞版本中的故意不安全调用（例如 `read` 写入 `name[64]`）会产生预期的溢出警告，因此不应使用会阻断编译的 `-Werror`；修复版应无警告通过。示例：2026-12-29 Linux 构建中只有 `stack_overflow/vulnerable` 出现 `-Wstringop-overflow` 警告，其余目标无警告。
 
 | 目标 | 源文件 | 关键编译选项（意图） |
 |---|---|---|
@@ -219,8 +219,8 @@ python3 tools/run_elfscope.py inventory DIR [--format text|markdown|json]
 
 ## 7. 文档与证据要求
 
-- 所有 Linux 执行结果在未实际运行前不得编造。当前状态：**WSL 暂不可用**；Windows 上可完成的工具测试照常执行并记录。
-- 报告中的表格/结论若来自“设计/编译选项推断”，必须标注 `预期` 或 `待 Linux 验证`；实际执行后由 `scripts/verify_linux.sh` 生成证据，再移除/更新待验证标记。
+- 所有 Linux 执行结果在未实际运行前不得编造。**当前状态（2026-12-29）：WSL 已恢复，Linux 验证已实际执行并通过（26 checks passed, 0 failed）**；Windows 上可完成的工具测试仍单独记录。
+- 报告中的表格/结论若来自“设计/编译选项推断”，必须标注 `设计` 或 `待实测`；实际执行后由 `scripts/verify_linux.sh` 生成证据，再回填为实际结果。当前 Linux 结果均已回填，证据见 `reports/evidence/linux/`。
 - 任何程序输出、GDB 输出、ELFScope 输出都应可复现；证据文件放入 `reports/evidence/`。
 - 所有脚本默认从仓库根目录运行，并支持通过自身路径定位根目录；不能依赖调用者的当前目录（脚本内部应 `cd` 到根）。
 
@@ -235,6 +235,6 @@ python3 tools/run_elfscope.py inventory DIR [--format text|markdown|json]
 
 - 已验证（Windows 11，Python 3.14.6）：`elfscope` 的 35 个单元测试与 CLI（真实 ELF32/ELF64、大小端本地样本的 inventory/security/info 输出），以实际运行结果为准，见 `reports/evidence/windows-tool-verification.txt`。
 - 补充验证（Windows，非 Linux）：5 个 C 文件经 TDM-GCC 9.2.0 `-fsyntax-only` 检查，全部 exit 0（见 `reports/evidence/windows-c-syntax-check.txt`）；用 TDM-GCC 9.2.0 把相同 C 源码编成临时 Windows PE 烟雾目标，并在 Windows GDB 8.3.1 上原样运行三个 GDB 脚本。`inspect_overflow.gdb` 与 `inspect_frame.gdb` 输出 OK sentinel；`inspect_vprintf.gdb` 在 MinGW `va_list` 断言处失败且无 sentinel（平台 ABI 差异，预期）。另有 `quit 1` 退出码烟雾测试。详见 `reports/evidence/windows-gdb-pe-dryrun.txt`。这不能替代 Linux 目标/ABI 验证。
-- 待验证（Ubuntu 24.04 WSL，GCC/GDB/pwntools）：Linux 目标编译、保护机制实际输出、栈溢出与格式化字符串利用、固定版本防利用、Linux GDB 脚本。Windows 上未执行 exploit.py / check_fixed.py（无 Linux 目标）。
-- 触发原因：WSL VM 卡死，`wsl --shutdown` / `wsl -l -v` 均超时，且当前用户无管理员权限；由用户手动恢复后执行 `scripts/verify_linux.sh`。
-- 手动恢复与验证步骤见根目录 `MANUAL_VERIFICATION.md`。CI（`.github/workflows/ci.yml`）用于在推送到 GitHub 后自动执行同样的 Linux 验证。
+- **Linux 已验证（2026-12-29，Ubuntu 24.04.5 WSL2，GCC 13.3.0 / glibc 2.39 / GDB 15.1 / pwntools 4.15.1）**：`make clean all`、五个目标保护矩阵、栈溢出与格式化字符串 exploit、两个修复版检查、Linux 单元测试、三个 Linux GDB sentinel 全部通过；`bash scripts/verify_linux.sh` 结果为 **26 checks passed, 0 failed**、退出码 0。证据：`reports/evidence/linux/summary.txt` 与 `00`–`15` 日志、`reports/evidence/day01-environment.txt`。
+- 环境事件：2026-12-28 WSL VM 卡死（`wsl --shutdown`/`wsl -l -v` 超时）；2026-12-29 重启 Windows 后恢复，随后完成上述实测。恢复与验证步骤见根目录 `MANUAL_VERIFICATION.md`。CI（`.github/workflows/ci.yml`）尚未在 GitHub 上实际运行，仅作为推送后的额外复核。
+- 尚未完成/非核心：`screenshots/` 无 PNG；内存布局只做一次运行；`check_fixed` 仅对给定 payload 做负向检查。

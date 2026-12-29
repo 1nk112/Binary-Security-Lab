@@ -1,0 +1,24 @@
+ELF Binary Vulnerability Analysis & Verification Lab
+Linux verification summary
+timestamp_utc: 2026-12-29T06:49:36Z
+python       : /mnt/d/develop/dsh/PROGRAM/Binary-Security-Lab/.venv/bin/python
+passed       : 26
+failed       : 0
+
+per-step logs:
+  00-environment.log
+  01-build.log
+  02-elfscope-tests.log
+  03-elfscope-info-stack-vuln.log
+  04-elfscope-security.log
+  05-elfscope-compare-stack.log
+  06-elfscope-compare-format.log
+  07-elfscope-inventory.log
+  08-memory-layout.log
+  09-stack-exploit.log
+  10-stack-fixed-check.log
+  11-format-exploit.log
+  12-format-fixed-check.log
+  13-gdb-stack-overflow.log
+  14-gdb-stack-frame.log
+  15-gdb-format.log

@@ -1,13 +1,13 @@
 # 缓解措施与修复验证分析
 
-**日期**：2026-12-28  
+**日期**：2026-12-29（Linux 实测回填版）
 **关联文件**：[`Makefile`](../Makefile)、[`src/`](../src/)、[`tools/elfscope/`](../tools/elfscope/)、[`experiments/`](../experiments/)、[`docs/architecture.md`](../docs/architecture.md)
 
 > **验证状态（必读）**
 >
-> - 本报告中的“保护矩阵”是**基于 Makefile 编译选项的设计预期**；`build/` 下的 Linux 目标尚未生成，因此**没有实际保护矩阵**。本报告未引用 `layout_demo` 在 Windows PE 上的烟雾运行作为保护结论；那只是演示程序在另一个平台的运行记录（见 [`experiments/memory_layout/README.md`](../experiments/memory_layout/README.md)），不是 Linux 布局/保护结果。
-> - 已实际执行且可复现的 Windows 检查包括：5 个 C 文件的 TDM-GCC `-fsyntax-only`（exit 0，见 [`windows-c-syntax-check.txt`](evidence/windows-c-syntax-check.txt)）和临时 Windows PE 上的 GDB 烟雾测试（见 [`windows-gdb-pe-dryrun.txt`](evidence/windows-gdb-pe-dryrun.txt)）。它们均不是 Linux 构建/保护/运行结果。
-> - Linux 上通过 `make clean all` 与 `scripts/verify_linux.sh` 生成的实际结果尚未产生；请以 `reports/evidence/linux/` 为准。
+> - **Linux 保护矩阵已实测（2026-12-29）**：在 WSL2 Ubuntu 24.04.5 / GCC 13.3.0 / glibc 2.39 上真实构建五个目标，并用 ELFScope 得到保护矩阵；结果与 Makefile 的设计预期**完全一致**。证据：[`04-elfscope-security.log`](evidence/linux/04-elfscope-security.log) 与 [`summary.txt`](evidence/linux/summary.txt)（26 checks passed, 0 failed）。
+> - Linux 实际检测到的关键符号：`stack_overflow/fixed` 与 `format_string/fixed` 均有 `__printf_chk` 与 `__stack_chk_fail`；`format_string/vulnerable` 与 `format_string/fixed` 均有 canary；格式漏洞版无 `__*_chk` 符号（FORTIFY disabled）。
+> - 补充性的 Windows 检查（5 个 C 文件 `-fsyntax-only`、TDM-GCC 临时 PE 的 GDB 烟雾测试、Windows ELFScope 测试与真实样本扫描）仍保留，但**不是 Linux 构建/保护/运行结果**；证据见 [`windows-tool-verification.txt`](evidence/windows-tool-verification.txt)、[`windows-c-syntax-check.txt`](evidence/windows-c-syntax-check.txt)、[`windows-gdb-pe-dryrun.txt`](evidence/windows-gdb-pe-dryrun.txt)。
 
 ---
 
@@ -21,13 +21,13 @@
 | **缓解/纵深防御** | PIE、Canary、NX、Full RELRO、FORTIFY_SOURCE、编译警告 | PIE、Canary、NX、Full RELRO、FORTIFY_SOURCE、`-Wformat=2 -Werror=format-security` |
 | **验证** | 同一恶意 payload 发送给 fixed，检查未被劫持、进程正常退出 | 两个恶意 probe（泄露/写入）发送给 fixed，检查被逐字回显、只走拒绝路径 |
 
-**核心结论（设计层面）**：缓解措施不能替代根因修复。格式化字符串目标在 PIE、NX、Canary、Full RELRO 全开时依然存在漏洞；而只修根因而关闭保护，则失去了对未知漏洞的防御。正确做法是两者同时具备。
+**核心结论（已由 2026-12-29 Linux 实测确认）**：缓解措施不能替代根因修复。格式化字符串目标在 PIE、NX、Canary、Full RELRO 全开时依然利用成功（[`11-format-exploit.log`](evidence/linux/11-format-exploit.log)）；而只修根因而关闭保护，则失去了对未知漏洞的防御。正确做法是两者同时具备。
 
 ## 2. 构建矩阵
 
-以下内容来自根 [`Makefile`](../Makefile)；Linux 实际编译结果待验证。
+以下内容来自根 [`Makefile`](../Makefile)；Linux 上已实际编译，实际检测结果见第 4 节。
 
-| 目标 | 编译选项（关键部分） | 链接选项（关键部分） | 预期保护 |
+| 目标 | 编译选项（关键部分） | 链接选项（关键部分） | 设计保护 |
 |---|---|---|---|
 | `stack_overflow/vulnerable` | `-O0 -g -fno-omit-frame-pointer -fno-stack-protector -fno-pie -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0` | `-no-pie -Wl,-z,execstack -Wl,-z,norelro` | PIE 关、NX 关（可执行栈）、Canary 关、RELRO none、FORTIFY 关 |
 | `stack_overflow/fixed` | `-O2 -g -fstack-protector-strong -fPIE -fstack-clash-protection -D_FORTIFY_SOURCE=2 -Wformat=2 -Werror=format-security` | `-pie -Wl,-z,relro,-z,now -Wl,-z,noexecstack` | PIE、NX、Canary、Full RELRO、FORTIFY |
@@ -76,7 +76,7 @@
 
 - 只检测**栈上的 canary 被改写**。本项目的格式串实验写的是 `.bss` 中的 `g_authorized`，不会经过栈 canary 检查；Canary 开启并不会阻止它。
 - 栈漏洞版刻意编译 `-fno-stack-protector`，因此 canary 关闭。
-- 固定版开启 `-fstack-protector-strong`；有局部数组的 `handle_input` 预计受保护，实际符号待 Linux 确认。
+- 固定版开启 `-fstack-protector-strong`；有局部数组的 `handle_input` 受保护；Linux 实测在 `stack_overflow/fixed` 中检测到 `__stack_chk_fail`，在 `format_string/fixed` 中也检测到 canary（[`04`](evidence/linux/04-elfscope-security.log)）。
 - ELFScope 通过符号名检测 canary，是启发式；静态链接、符号被裁剪、不同实现可能漏检/误判。
 - Canary 不能替代边界检查：它是对“被覆盖”的检测，不是防止越界写。
 
@@ -86,7 +86,7 @@
 
 **边界**：
 
-- **不保护普通全局变量**：`g_authorized` 位于 `.bss`，不在 RELRO 保护范围内；格式串实验在 Full RELRO 下仍然成功（设计上）。
+- **不保护普通全局变量**：`g_authorized` 位于 `.bss`，不在 RELRO 保护范围内；格式串实验在 Full RELRO 下仍然成功（Linux 实测，[`11`](evidence/linux/11-format-exploit.log)）。
 - 栈漏洞实验不使用 GOT 写；关闭 RELRO 只是为了让“低保护目标”更典型。
 - 实际 RELRO 判定（ELFScope）：`PT_GNU_RELRO` + `BIND_NOW` → full；仅有 `PT_GNU_RELRO` → partial；没有 → none。需要人工用 `readelf -lW`/`-dW` 交叉核对。
 
@@ -97,7 +97,7 @@
 **边界**：
 
 - **格式化字符串漏洞版必须关闭**：`__vprintf_chk`/`__printf_chk` 可能检测到“格式串在可写内存且包含 `%n`”并终止程序；那样就无法展示 `%n` 写入。源码有 `#error` 守卫，Makefile 显式 `-D_FORTIFY_SOURCE=0`。
-- 修复版开启 FORTIFY；为了让真实 `printf` 调用不被优化器折叠为 `puts`，源码额外打印 `strlen(input)`，以保留多转换格式串，预期可生成 `__printf_chk`（Linux 上待确认）。
+- 修复版开启 FORTIFY；为了让真实 `printf` 调用不被优化器折叠为 `puts`，源码额外打印 `strlen(input)`，以保留多转换格式串；Linux 实测 `stack_overflow/fixed` 与 `format_string/fixed` 均检测到 `__printf_chk`（[`04`](evidence/linux/04-elfscope-security.log)）。
 - ELFScope 通过是否存在 `__*_chk` 导入符号判断“FORTIFY enabled”，是启发式；如果优化器折叠了调用，可能看不到 `_chk` 符号。此时应结合编译选项和反汇编，而不是只看工具。
 - FORTIFY 是“加固运行时库调用”，不是修复根因；它也无法阻止所有未检查的操作或非 `_chk` 路径。
 
@@ -107,31 +107,31 @@
 - `-Werror=format-security` 会把“格式串不是字面量且没有参数”等风险升级为错误；它有助于防止代码回归，但不构成运行时防护。
 - `-fstack-clash-protection`：保护大栈分配跳跃（guard page），本项目目标没有大栈分配；它是对栈冲突攻击的加固，不改变本项目漏洞的教学结论。
 
-## 4. 预期保护矩阵与验证方法
+## 4. 实测保护矩阵与验证结果
 
-### 4.1 设计预期（尚未在 Linux 实测）
+### 4.1 Linux 实测保护矩阵（2026-12-29）
 
 | 目标 | PIE | NX | Canary | RELRO | FORTIFY | Stripped |
 |---|---|---|---|---|---|---|
 | `stack_overflow/vulnerable` | disabled | disabled | disabled | none | disabled | no |
-| `stack_overflow/fixed` | enabled | enabled | enabled | full | enabled（启发式） | no |
+| `stack_overflow/fixed` | enabled | enabled | enabled | full | enabled | no |
 | `format_string/vulnerable` | enabled | enabled | enabled | full | disabled | no |
-| `format_string/fixed` | enabled | enabled | enabled | full | enabled（启发式） | no |
+| `format_string/fixed` | enabled | enabled | enabled | full | enabled | no |
 | `memory_layout/layout_demo` | disabled | enabled | disabled | none | disabled | no |
 
-> 这张表是**设计目标**，不是测量结果。若 Linux 实测的 FORTIFY 列与预期不同，先检查 GCC 优化与符号折叠，记录实际情况；不要篡改证据。
+> 来源：[`04-elfscope-security.log`](evidence/linux/04-elfscope-security.log)，由真实 Linux 构建产物运行 ELFScope 得到。矩阵与第 2 节的设计**完全一致**；FORTIFY 的 “enabled” 仍按工具定义为基于 `__*_chk` 符号的启发式，但本次实际符号为 `__printf_chk`（见 3.5）。
 
-### 4.2 验证命令（Linux，待执行）
+### 4.2 验证命令（Linux，已执行）
 
 ```bash
 make clean all
-python3 tools/run_elfscope.py security \
+.venv/bin/python tools/run_elfscope.py security \
   build/stack_overflow/vulnerable build/stack_overflow/fixed \
   build/format_string/vulnerable build/format_string/fixed \
   build/memory_layout/layout_demo --format markdown
 ```
 
-手动交叉核对（示例）：
+手动交叉核对（可选；本次自动验证未将 `readelf` 作为断言）：
 
 ```bash
 readelf -hW build/stack_overflow/vulnerable | grep -E 'Type:|Machine:'
@@ -140,31 +140,32 @@ readelf -dW build/stack_overflow/vulnerable | grep -E 'BIND_NOW|FLAGS|NEEDED'
 readelf -sW build/format_string/fixed | grep -E '__printf_chk|__stack_chk_fail'
 ```
 
-`scripts/verify_linux.sh` 的步骤 `04-elfscope-security` 会生成预期的保护矩阵，`02-elfscope-tests` 会运行单元测试，`06-elfscope-compare-format` 等步骤做漏洞/修复对照；最终结果以 `reports/evidence/linux/summary.txt` 为准。
+`scripts/verify_linux.sh` 的步骤 `04-elfscope-security` 实际生成了本报告 4.1 的矩阵，`02-elfscope-tests` 在 Linux 上通过 35 个 unittest，`06-elfscope-compare-format` 等步骤做漏洞/修复对照；总结果以 [`reports/evidence/linux/summary.txt`](evidence/linux/summary.txt) 为准。
 
-### 4.3 预期输出与判定
+### 4.3 实际输出与判定（2026-12-29）
 
-- 保护矩阵应与 4.1 的设计基本一致；FORTIFY 是启发式，实际以符号与编译日志为准；
-- `stack_overflow/fixed` 与 `format_string/fixed` 的修复版检查（`10-*`、`12-*`）应退出 0，且无成功 marker/flag；
-- 漏洞版 exploit（`09-*`、`11-*`）应输出预期成功标记；
-- GDB 步骤 `13`–`15` 应输出对应 sentinel；
-- 最后 `RESULT: PASS` 才表示一键验证通过。
+- 保护矩阵与设计一致（见 4.1）；
+- `stack_overflow/fixed` 与 `format_string/fixed` 的修复版检查（`10`、`12`）退出 0，无成功 marker/flag；
+- 漏洞版 exploit（`09`、`11`）输出成功标记并读到 flag；
+- GDB 步骤 `13`–`15` 均输出对应 sentinel；
+- `RESULT: PASS (26 check(s) passed)`，`summary.txt` 中 passed 26 / failed 0。
 
-> 以上步骤尚未执行；当前不存在 `reports/evidence/linux/` 结果。
+> 以上均为实际结果；完整日志见 [`reports/evidence/linux/`](evidence/linux/)。修复版负向检查只证明给定 payload 未成功。
 
-## 5. 已验证的工具行为（Windows，非 Linux 目标）
+## 5. 已验证的工具行为（Windows 真实样本与 Linux 目标）
 
 以下是对 ELFScope 的真实运行结果，用于说明工具如何观察“保护”，也展示其局限：
 
-- 35 个 unittest 通过，包含合成 ELF 夹具对 PIE/NX/Canary/RELRO/FORTIFY、RPATH/RUNPATH/TEXTREL、stripped 等的检测；
+- 35 个 unittest 通过，包含合成 ELF 夹具对 PIE/NX/Canary/RELRO/FORTIFY、RPATH/RUNPATH/TEXTREL、stripped 等的检测；Linux 上同样的 35 个测试也通过。
 - 真实样本 `asyncq`：PIE/NX/Canary/Full RELRO/FORTIFY enabled、stripped；`chall`：非 PIE、NX、无 Canary、Partial RELRO；`BadElevator/chall`：PIE、NX、Canary、Partial RELRO、无 FORTIFY；`libc.so.6`：ET_DYN + PT_INTERP（工具规则判为 PIE）、Canary、Partial RELRO、FORTIFY、stripped；
 - `openbios-sparc32` 被实际解析为 ELF32 大端 SPARC。
+- **Linux 五个真实目标**：保护矩阵见 4.1；`07-elfscope-inventory` 找到 5 个 ELF、跳过 0、错误 0。真实目标上的符号观察包括 `__printf_chk`、`__stack_chk_fail`、`PT_GNU_STACK` 的 PF_X、`PT_GNU_RELRO + BIND_NOW` 等。
 
-这些结果说明“符号/字段检测可以在真实样本上工作”，但**不验证本项目五个 Linux 目标的保护矩阵**；后者必须由 Linux 构建后实测。详见 [`windows-tool-verification.txt`](evidence/windows-tool-verification.txt)。
+Windows 真实样本扫描说明“符号/字段检测可以在真实样本上工作”；Linux 五个目标的矩阵另由真实构建产物验证（[`04`](evidence/linux/04-elfscope-security.log)）。Windows 证据详见 [`windows-tool-verification.txt`](evidence/windows-tool-verification.txt)。
 
 另外，Windows 上使用 TDM-GCC 9.2.0 对 5 个 C 文件做了 `-fsyntax-only`（全部 exit 0），并用临时 PE 运行了 GDB 烟雾测试。前者只验证语法/警告（[`windows-c-syntax-check.txt`](evidence/windows-c-syntax-check.txt)），后者只验证 GDB 脚本控制流（[`windows-gdb-pe-dryrun.txt`](evidence/windows-gdb-pe-dryrun.txt)）；都不是 Linux 构建/保护验证。
 
-## 6. 攻击 × 保护矩阵（设计层面的对应关系）
+## 6. 攻击 × 保护矩阵（机制层面的对应关系）
 
 | 攻击/机制 | PIE 开启时 | NX 开启时 | Canary 开启时 | Full RELRO 时 | FORTIFY 开启时 | 根因修复的作用 |
 |---|---|---|---|---|---|---|
@@ -192,16 +193,17 @@ readelf -sW build/format_string/fixed | grep -E '__printf_chk|__stack_chk_fail'
 - 对真实系统保持最小权限、输入校验、及时打补丁、对敏感操作做防御性检查；
 - 本项目的“漏洞版”弱化选项只用于教学，禁止复制到生产构建/公网服务。
 
-## 9. 当前缺口与下一步
+## 9. 已完成项与仍可补充的内容
 
-- 在 Linux 上 `make clean all`，获取实际保护矩阵；核对 FORTIFY 符号、Canary、RELRO、PIE、NX 与设计是否一致；
-- 运行 `scripts/verify_linux.sh`，取得 `reports/evidence/linux/` 证据；
-- 若实际矩阵与预期不一致，优先记录实际情况/原因，并更新本报告与 `MANUAL_VERIFICATION.md`；
-- 可扩展：GOT 覆盖/`%n` 任意写、Canary 泄露 bypass、不同 GCC/glibc 版本对照、`readelf` 与 ELFScope 的差异分析。
+- 已完成：Linux `make clean all` 成功；实际保护矩阵已取得并与设计核对（4.1）；FORTIFY、Canary、RELRO、PIE、NX 的实际符号/字段见 `04` 日志；实际 GDB 断言与 exploit 结果已记录。
+- 已完成：`scripts/verify_linux.sh` 在 WSL2 Ubuntu 24.04.5 上运行，取得 `reports/evidence/linux/` 证据（26 checks passed，0 failed）。
+- 仍可补充（非核心）：截图采集、GitHub Actions 远程运行；不同 GCC/glibc 版本的对照；用 `readelf`/`checksec` 对 ELFScope 结果独立复核；GOT 覆盖/`%n` 任意写、Canary 泄露 bypass 等扩展。
+- 若未来环境变化导致实际矩阵与设计不一致，优先记录实际情况/原因，并更新本报告与 `MANUAL_VERIFICATION.md`；不要反向修改证据。
 
 ## 10. 参考
 
 - [Makefile](../Makefile)、[docs/architecture.md](../docs/architecture.md)、[tools/README.md](../tools/README.md)
+- Linux 实测证据：[reports/evidence/linux/summary.txt](evidence/linux/summary.txt)、[`04-elfscope-security.log`](evidence/linux/04-elfscope-security.log)、[`09`](evidence/linux/09-stack-exploit.log)、[`10`](evidence/linux/10-stack-fixed-check.log)、[`11`](evidence/linux/11-format-exploit.log)、[`12`](evidence/linux/12-format-fixed-check.log)、[`13`](evidence/linux/13-gdb-stack-overflow.log)–[`15`](evidence/linux/15-gdb-format.log)
 - [reports/evidence/windows-tool-verification.txt](evidence/windows-tool-verification.txt)、[windows-c-syntax-check.txt](evidence/windows-c-syntax-check.txt)、[windows-gdb-pe-dryrun.txt](evidence/windows-gdb-pe-dryrun.txt)
 - [MANUAL_VERIFICATION.md](../MANUAL_VERIFICATION.md)、[notes/week08-mitigations.md](../notes/week08-mitigations.md)
 - Cowan et al., *StackGuard: Automatic Adaptive Detection and Prevention of Buffer-Overflow Attacks* (USENIX Security 1998)

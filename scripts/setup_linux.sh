@@ -74,7 +74,7 @@ if [ "${USE_VENV}" -eq 1 ]; then
     printf 'Installing Python dependencies into .venv ...\n'
     "${ROOT}/.venv/bin/python" -m pip install --upgrade pip
     "${ROOT}/.venv/bin/python" -m pip install -r requirements.txt
-    "${ROOT}/.venv/bin/python" -c 'import pwn; print("pwntools", pwn.__version__)'
+    "${ROOT}/.venv/bin/python" -c 'import pwnlib; print("pwntools", pwnlib.__version__)'
 fi
 
 printf '\nSetup checks complete.\n'

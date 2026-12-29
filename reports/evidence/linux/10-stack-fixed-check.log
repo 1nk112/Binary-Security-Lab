@@ -1,0 +1,10 @@
+[*] Loaded 5 cached gadgets for '/mnt/d/develop/dsh/PROGRAM/Binary-Security-Lab/build/stack_overflow/vulnerable'
+[*] fixed-target negative control
+[*] fixed target : build/stack_overflow/fixed
+[*] payload      : 88 bytes, same bytes as exploit.py (offset=72, ret=0x40101a, win=0x401216) + '\n'
+[*] timeout      : 5.0s
+[*] fixed target reported name length = 63 bytes (the 72-byte filler was truncated by fgets).
+[*] target output:
+Enter your name: Hello, AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA! (name length: 63 bytes)
+[*] exit code: 0
+[+] PASS: the fixed target exited normally and did not execute the overflow or spawn a shell.

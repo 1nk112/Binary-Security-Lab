@@ -256,6 +256,6 @@ tools/
 
 ## 与实验脚本的关系
 
-- `scripts/verify_linux.sh` 在 WSL/Linux 上编译实验目标后调用本工具，生成 `reports/evidence/linux/04-elfscope-security.log` 等证据。
+- `scripts/verify_linux.sh` 在 WSL/Linux 上编译实验目标后调用本工具，生成 `reports/evidence/linux/04-elfscope-security.log` 等证据；2026-12-29 已在 WSL2 Ubuntu 24.04.5 实际运行。
 - `tests/test_elfscope.py` 的合成夹具是工具的单测基线；当地真实 ELF 样本用于额外的交叉验证（详见 `reports/evidence/windows-tool-verification.txt`）。
-- 工具本身不编译、不运行目标、不联网；Linux 动态部分由用户/CI 的实际执行证明，不以本工具的输出代替。
+- 工具本身不编译、不运行目标、不联网；Linux 动态部分已由 2026-12-29 的实测证明（[`reports/evidence/linux/`](../reports/evidence/linux/)），不以本工具的输出代替。

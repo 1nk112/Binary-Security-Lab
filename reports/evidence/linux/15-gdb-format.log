@@ -1,0 +1,74 @@
+[31m[1mpwndbg: [0m[31m[0m[91mloaded 200 pwndbg commands. Type [35mpwndbg [filter][0m[91m for a list.[0m
+[31m[1mpwndbg: [0m[31m[0m[91mcreated 12 GDB functions (can be used with print/break). Type [35mhelp function[0m[91m to see them.[0m
+
+=== [format_string] stop 1: show_banner (after prologue) ===
+Breakpoint 1 at 0x1286: file src/format_string/vulnerable.c, line 38.
+[Thread debugging using libthread_db enabled]
+Using host libthread_db library "/lib/x86_64-linux-gnu/libthread_db.so.1".
+Enter banner text: 
+Breakpoint 1, show_banner (fmt=0x7fffffffe450 "Hello from the format-string lab!") at src/format_string/vulnerable.c:38
+38	{
+#0  show_banner (fmt=0x7fffffffe450 "Hello from the format-string lab!") at src/format_string/vulnerable.c:38
+#1  0x00005555555553c5 in main () at src/format_string/vulnerable.c:64
+#2  0x00007ffff7c2a1ca in __libc_start_call_main (main=main@entry=0x555555555302 <main>, argc=argc@entry=0x1, argv=argv@entry=0x7fffffffe688) at ../sysdeps/nptl/libc_start_call_main.h:58
+#3  0x00007ffff7c2a28b in __libc_start_main_impl (main=0x555555555302 <main>, argc=0x1, argv=0x7fffffffe688, init=<optimized out>, fini=<optimized out>, rtld_fini=<optimized out>, stack_end=0x7fffffffe678) at ../csu/libc-start.c:360
+#4  0x0000555555555165 in _start ()
+fmt = 0x7fffffffe450 "Hello from the format-string lab!"
+   0 0x555555555286 show_banner+93
+ ► 1 0x5555555553c5 main+195
+   2 0x7ffff7c2a1ca __libc_start_call_main+122
+   3 0x7ffff7c2a28b __libc_start_main+139
+   4 0x555555555165 _start+37
+main's input[] buffer address: 0x7fffffffe450
+ ► 0 0x555555555286 show_banner+93
+   1 0x5555555553c5 main+195
+   2 0x7ffff7c2a1ca __libc_start_call_main+122
+   3 0x7ffff7c2a28b __libc_start_main+139
+   4 0x555555555165 _start+37
+
+=== [format_string] stop 2: inside vprintf ===
+Breakpoint 2 at 0x7ffff7c82930: file ./stdio-common/vprintf.c, line 29.
+
+Breakpoint 2, __vprintf (format=0x7fffffffe450 "Hello from the format-string lab!", ap=0x7fffffffe370) at ./stdio-common/vprintf.c:29
+warning: 29	./stdio-common/vprintf.c: No such file or directory
+#0  __vprintf (format=0x7fffffffe450 "Hello from the format-string lab!", ap=0x7fffffffe370) at ./stdio-common/vprintf.c:29
+#1  0x00005555555552de in show_banner (fmt=0x7fffffffe450 "Hello from the format-string lab!") at src/format_string/vulnerable.c:42
+#2  0x00005555555553c5 in main () at src/format_string/vulnerable.c:64
+#3  0x00007ffff7c2a1ca in __libc_start_call_main (main=main@entry=0x555555555302 <main>, argc=argc@entry=0x1, argv=argv@entry=0x7fffffffe688) at ../sysdeps/nptl/libc_start_call_main.h:58
+#4  0x00007ffff7c2a28b in __libc_start_main_impl (main=0x555555555302 <main>, argc=0x1, argv=0x7fffffffe688, init=<optimized out>, fini=<optimized out>, rtld_fini=<optimized out>, stack_end=0x7fffffffe678) at ../csu/libc-start.c:360
+#5  0x0000555555555165 in _start ()
+--- vprintf argument 1: format string pointer ($rdi) ---
+$1 = 0x7fffffffe450
+0x7fffffffe450:	"Hello from the format-string lab!"
+   0 0x7ffff7c82930 vprintf
+ ► 1 0x5555555552de show_banner+181
+   2 0x5555555553c5 main+195
+   3 0x7ffff7c2a1ca __libc_start_call_main+122
+   4 0x7ffff7c2a28b __libc_start_main+139
+   5 0x555555555165 _start+37
+
+=== [format_string] show_banner frame: fmt and va_list ===
+--- show_banner's fmt argument ---
+$2 = 0x7fffffffe450
+--- ap (x86-64 SysV va_list) ---
+ap = {{
+    gp_offset = 0x8,
+    fp_offset = 0x30,
+    overflow_arg_area = 0x7fffffffe450,
+    reg_save_area = 0x7fffffffe390
+  }}
+$3 = {{
+    gp_offset = 0x8,
+    fp_offset = 0x30,
+    overflow_arg_area = 0x7fffffffe450,
+    reg_save_area = 0x7fffffffe390
+  }}
+$4 = 0x8
+$5 = 0x30
+$6 = 0x7fffffffe450
+$7 = 0x7fffffffe390
+--- first variadic argument (reg_save_area + gp_offset) ---
+$8 = 0x555555558030
+--- address of the controlled global ---
+$9 = 0x555555558030
+=== GDB_EVIDENCE_OK: format_string ===

@@ -1,0 +1,16 @@
+=== memory layout demo (no PIE, no stack protector) ===
+code      (main)         0x401216
+rodata    (g_rodata)     0x402008
+data      (g_data)       0x403550
+bss       (g_bss)        0x403568
+heap      (malloc)       0x2c7192a0
+stack     (&stack_var)   0x7ffda1e14484
+
+g_data    = 0x1122334455667788
+g_bss     = 0xfeedface
+g_rodata  = "read-only data"
+stack_var = 0x5a5a
+heap      = "heap buffer"
+
+Typical x86-64 Linux layout (low -> high): code < rodata < data < bss < heap << stack
+ASLR randomizes the stack/heap (and, for PIE, the code) between runs; the relative order of the regions stays the same.

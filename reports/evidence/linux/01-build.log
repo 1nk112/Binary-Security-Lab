@@ -1,0 +1,17 @@
+rm -rf build
+cc -Wall -Wextra -O0 -g -fno-omit-frame-pointer -fno-stack-protector -fno-pie -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0 -o build/stack_overflow/vulnerable src/stack_overflow/vulnerable.c -no-pie -Wl,-z,execstack -Wl,-z,norelro
+src/stack_overflow/vulnerable.c: In function 'handle_input':
+src/stack_overflow/vulnerable.c:56:9: warning: 'read' writing 256 bytes into a region of size 64 overflows the destination [-Wstringop-overflow=]
+   56 |     if (read(STDIN_FILENO, name, READ_SIZE) <= 0) {
+      |         ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+src/stack_overflow/vulnerable.c:44:10: note: destination object 'name' of size 64
+   44 |     char name[NAME_SIZE];
+      |          ^~~~
+In file included from src/stack_overflow/vulnerable.c:24:
+/usr/include/unistd.h:371:16: note: in a call to function 'read' declared with attribute 'access (write_only, 2, 3)'
+  371 | extern ssize_t read (int __fd, void *__buf, size_t __nbytes) __wur
+      |                ^~~~
+cc -Wall -Wextra -O2 -g -fstack-protector-strong -fPIE -fstack-clash-protection -D_FORTIFY_SOURCE=2 -Wformat=2 -Werror=format-security -o build/stack_overflow/fixed src/stack_overflow/fixed.c -pie -Wl,-z,relro,-z,now -Wl,-z,noexecstack
+cc -Wall -Wextra -O0 -g -fno-omit-frame-pointer -fstack-protector-strong -fPIE -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0 -o build/format_string/vulnerable src/format_string/vulnerable.c -pie -Wl,-z,relro,-z,now -Wl,-z,noexecstack
+cc -Wall -Wextra -O2 -g -fstack-protector-strong -fPIE -fstack-clash-protection -D_FORTIFY_SOURCE=2 -Wformat=2 -Werror=format-security -o build/format_string/fixed src/format_string/fixed.c -pie -Wl,-z,relro,-z,now -Wl,-z,noexecstack
+cc -Wall -Wextra -O0 -g -fno-omit-frame-pointer -fno-stack-protector -fno-pie -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0 -o build/memory_layout/layout_demo src/memory_layout/layout_demo.c -no-pie -Wl,-z,norelro -Wl,-z,noexecstack

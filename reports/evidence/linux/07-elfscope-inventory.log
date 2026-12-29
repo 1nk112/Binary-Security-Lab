@@ -1,0 +1,14 @@
+# ELFScope inventory
+
+- Root: `build`
+- ELF files found: **5**
+- Non-ELF files skipped: 0
+- Parse errors: 0
+
+| File | Class | Machine | Type | PIE | NX | Canary | RELRO | FORTIFY |
+|---|---|---|---|---|---|---|---|---|
+| `format_string/fixed` | ELF64 | EM_X86_64 | ET_DYN | enabled | enabled | enabled | full | enabled |
+| `format_string/vulnerable` | ELF64 | EM_X86_64 | ET_DYN | enabled | enabled | enabled | full | disabled |
+| `memory_layout/layout_demo` | ELF64 | EM_X86_64 | ET_EXEC | disabled | enabled | disabled | none | disabled |
+| `stack_overflow/fixed` | ELF64 | EM_X86_64 | ET_DYN | enabled | enabled | enabled | full | enabled |
+| `stack_overflow/vulnerable` | ELF64 | EM_X86_64 | ET_EXEC | disabled | disabled | disabled | none | disabled |

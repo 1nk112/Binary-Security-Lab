@@ -2,16 +2,16 @@
 
 本目录只存放**真实终端截图**（可选）。本项目的**主证据是 `reports/evidence/` 下的文本日志**——它们可复现、可 grep、可随代码一起版本化；截图只是辅助展示，不能替代日志，更不能伪造。
 
-## 1. 当前状态（2026-12-28）
+## 1. 当前状态（2026-12-29）
 
 | 证据 | 路径 | 当前状态 |
 |---|---|---|
-| Windows 工具验证与辅助干跑 | `reports/evidence/windows-tool-verification.txt`（ELFScope 测试/CLI）；`reports/evidence/windows-gdb-pe-dryrun.txt`（GDB 干跑） | 前者是 Windows 上实际运行 ELFScope 的记录，**Windows 单元测试结果以该文件为准**；后者是 MinGW PE 目标上的 GDB 干跑记录（`inspect_overflow`、`inspect_frame` 通过；`inspect_vprintf` 因 Windows x64 `va_list` 布局不同无 sentinel；`quit 1` 退出码由单独冒烟脚本验证）；两者都不是 Linux 目标/ABI 的验证 |
-| Day 01 环境检查 | `reports/evidence/day01-environment.txt` | **尚未生成**：需要 Linux 环境运行 `scripts/env_check.sh` |
-| Linux 一键验证 | `reports/evidence/linux/summary.txt` 及 `*.log` | **尚未生成**：需要 WSL/Ubuntu 运行 `scripts/verify_linux.sh` |
-| 截图 | `screenshots/*.png` | **本目录暂无截图**。WSL 不可用，所有 Linux 动态实验尚未执行，因此没有可拍的真实 Linux 终端画面；不用示意图、合成图或旧图充数 |
+| Windows 工具验证与辅助干跑 | `reports/evidence/windows-tool-verification.txt`（ELFScope 测试/CLI）；`reports/evidence/windows-gdb-pe-dryrun.txt`（GDB 干跑）；`reports/evidence/windows-c-syntax-check.txt`（5 个 C 源文件语法检查） | Windows 上实际运行的补充证据，**Windows 单元测试结果以 `windows-tool-verification.txt` 为准**；`inspect_overflow`、`inspect_frame` 在 PE 上通过，`inspect_vprintf` 因 Windows x64 `va_list` 布局不同无 sentinel；都不是 Linux 目标/ABI 的验证 |
+| Day 01 环境检查 | `reports/evidence/day01-environment.txt`、`reports/evidence/linux/00-environment.log` | **已生成（2026-12-29）**：Ubuntu 24.04.5 LTS、GCC 13.3.0、GDB 15.1、pwntools 4.15.1、ASLR=2，`Verdict PASS` |
+| Linux 一键验证 | `reports/evidence/linux/summary.txt` 及 `00`–`15` 日志 | **已生成（2026-12-29）**：WSL2 Ubuntu 24.04.5 实际运行 `bash scripts/verify_linux.sh`，`RESULT: PASS (26 checks passed, 0 failed)` |
+| 截图 | `screenshots/*.png` | **本目录暂无 PNG**。Linux 验证已实际完成，但本轮没有进行终端截图；日志已足以支撑结论，截图仍是可选未采集项，不用示意图、合成图或旧图充数 |
 
-> 只有在 Linux 上实际执行命令后，才把对应截图放进本目录，并在第 6 节的清单中登记“文件、命令、对应日志、日期”。如果 WSL 一直无法恢复，保持本目录为空、以文本证据为准即可——**不要为了“看起来完整”而生成截图**。
+> 只有在 Linux 上实际执行命令后，才把对应截图放进本目录，并在第 6 节的清单中登记“文件、命令、对应日志、日期”。如果暂不采集截图，保持本目录为空、以文本证据为准即可——**不要为了“看起来完整”而生成截图**。
 
 ## 2. 基本原则
 
@@ -23,9 +23,9 @@
 6. **隐私**：截图不要包含无关的个人文件、账号、token、浏览器数据等；如果公开仓库，可裁剪/遮蔽用户名路径（例如把 `/home/<user>` 处理掉）。截图不要泄露任何真实凭据。
 7. **图示 ≠ 截图**：架构图、栈帧示意图、工作流程图不是运行证据。若需要图示，放在 `docs/diagrams/` 并标注“示意图”，不要放进 `screenshots/` 冒充实测。
 
-## 3. 证据是怎么生成的（WSL 恢复后）
+## 3. 证据是怎么生成的（已在 WSL 实际执行，2026-12-29）
 
-以下命令均在 WSL 的仓库根目录执行（**当前尚未执行；不要把下面当作已经成功的记录**）：
+以下命令均在 WSL 的仓库根目录执行。**2026-12-29 已实际运行并生成 `reports/evidence/linux/summary.txt` 与 `00`–`15` 日志（`RESULT: PASS (26 checks passed, 0 failed)`）**；下面是复现步骤，不代表每次重跑的环境都相同：
 
 ```bash
 # 从 Windows 进入 WSL（发行版名称以 wsl -l -v 的实际输出为准）
@@ -102,9 +102,9 @@ readelf -h build/stack_overflow/vulnerable 2>&1 | tee reports/evidence/manual/re
 - 使用旧版本/其它机器/他人的截图；
 - 拼接不同时间点的输出，或修改图片中的任何字符。
 
-## 5. 建议采集的截图清单（计划，尚未采集）
+## 5. 建议采集的截图清单（可选；Linux 验证已完成，PNG 尚未采集）
 
-是否全部采集由你决定；**没有截图不影响项目交付**。如果采集，建议按下表命名，便于与验证脚本的步骤对应：
+是否全部采集由你决定；**没有截图不影响项目交付**。Linux 验证结果已经以文本日志落盘（`00`–`15` 与 `summary.txt`），下表是可选的真实终端截图建议，便于与验证脚本的步骤对应：
 
 | 建议文件名 | 画面内容 | 来源命令 | 对应日志 |
 |---|---|---|---|
@@ -127,7 +127,7 @@ readelf -h build/stack_overflow/vulnerable 2>&1 | tee reports/evidence/manual/re
 
 | 文件名 | 采集日期 | 命令/步骤 | 对应证据 | 备注 |
 |---|---|---|---|---|
-| （暂无） | — | — | — | 本目录当前没有截图；WSL 恢复并跑通后再登记 |
+| （暂无） | — | — | — | 本目录当前没有 PNG；2026-12-29 Linux 验证已跑通并留有文本日志，截图仍是可选未采集项 |
 
 登记时建议：
 
@@ -147,14 +147,14 @@ readelf -h build/stack_overflow/vulnerable 2>&1 | tee reports/evidence/manual/re
 - [ ] 已在本 README 登记文件名、命令与日期；
 - [ ] 如果命令执行失败，不要用成功截图掩盖；保留失败日志并记录原因，修复后重新采集。
 
-## 8. 如果 WSL 一直不可用
+## 8. 如果暂不采集截图，或以后需要在其它环境复核
 
-- **不要因此伪造 Linux 截图或日志**。项目仍可按以下方式展示真实证据：
+- **本机 WSL 验证已于 2026-12-29 实际完成**，主证据是 `reports/evidence/linux/` 下的文本日志；不要因此伪造 Linux 截图或日志。若以后本机环境不可用、需要其它环境复核：
   - Windows 侧的 ELFScope 测试/CLI 证据（`reports/evidence/windows-tool-verification.txt`），以及 MinGW PE 目标上的 GDB 干跑记录（`reports/evidence/windows-gdb-pe-dryrun.txt`，非 Linux 验证）；
-  - 在 GitHub Actions 的 `linux-lab` job 中运行 `scripts/verify_linux.sh`，下载 `linux-verification-evidence` artifact（这是真实 Ubuntu runner 的证据，但应注明“CI”，不能冒充本机 WSL 证据）；
+  - 在 GitHub Actions 的 `linux-lab` job 中运行 `scripts/verify_linux.sh`，下载 `linux-verification-evidence` artifact（这是真实 Ubuntu runner 的证据，但应注明“CI”，不能冒充本机 WSL 证据；**本仓库的 CI 尚未在 GitHub 上实际运行**）；
   - 在另一台 Ubuntu 24.04 机器上克隆仓库后按 `MANUAL_VERIFICATION.md` 执行，截图注明环境。
-- 学术/报告写作中应诚实区分“未执行”“CI 执行”“本机 WSL 执行”；三者的证据强度和环境不同。
-- 本目录可以保持为空，这本身就是如实状态；等环境恢复后再补截图。
+- 学术/报告写作中应诚实区分“本机 WSL 执行”“CI 执行”“Windows 补充证据”；三者的环境与证据范围不同。
+- 本目录可以保持为空，这本身就是如实状态；等有真实截图需要时再补采集与登记。
 
 ## 9. 安全与伦理边界
 

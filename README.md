@@ -13,39 +13,54 @@
 
 ---
 
-## 当前验证状态（2026-12-28）
+## 当前验证状态（2026-12-29）
 
-> 这一节是项目最重要的事实说明。**Linux 动态验证尚未执行**，原因是本机 WSL2 Ubuntu 24.04 的 VM 卡死（`wsl --shutdown` / `wsl -l -v` 超时），且当前会话没有管理员权限。项目没有用“预期输出”冒充 Linux 实测结果。
+> **Linux 动态验证已完成。** WSL2 Ubuntu 24.04 在重启 Windows 后恢复（2026-12-29）；在仓库根目录实际运行 `bash scripts/verify_linux.sh`，结果为 **`RESULT: PASS (26 checks passed, 0 failed)`**。证据：[reports/evidence/linux/summary.txt](reports/evidence/linux/summary.txt) 及同目录 00–15 步骤日志。
 
 | 范围 | 状态 | 证据 |
 |---|---|---|
-| ELFScope 单元测试（Windows 11 + Python 3.14.6） | **35 个测试全部通过**，退出码 0 | [`reports/evidence/windows-tool-verification.txt`](reports/evidence/windows-tool-verification.txt) |
+| ELFScope 单元测试（Windows 11 + Python 3.14.6） | **35 个测试全部通过** | [`reports/evidence/windows-tool-verification.txt`](reports/evidence/windows-tool-verification.txt) |
 | ELFScope 真实样本扫描（Windows） | **已实际运行**：`inventory`/`security`/`info` 对本地 ELF 样本成功；含 ELF32 大端 SPARC 与 ELF64 S390/RISC-V 样本 | 同上 |
 | 5 个 C 源文件的 TDM-GCC 语法检查（Windows） | **已实际运行**：`-fsyntax-only`，全部 exit 0；仅语法/警告检查，不是 Linux 构建 | [`reports/evidence/windows-c-syntax-check.txt`](reports/evidence/windows-c-syntax-check.txt) |
-| Windows PE GDB 烟雾测试 | **已实际运行**（补充性）：两个栈脚本输出 OK sentinel；格式脚本在 MinGW `va_list` 断言处按预期失败、无 sentinel；`quit 1` 退出码为 1 | [`reports/evidence/windows-gdb-pe-dryrun.txt`](reports/evidence/windows-gdb-pe-dryrun.txt) |
-| Linux 目标构建与保护矩阵 | **待执行**（`make clean all` 后实测） | 待生成 `reports/evidence/linux/` |
-| 栈溢出 exploit / 修复版检查 | **待 Linux 执行** | 待生成 `reports/evidence/linux/09-*.log`、`10-*.log` |
-| 格式化字符串 exploit / 修复版检查 | **待 Linux 执行** | 待生成 `reports/evidence/linux/11-*.log`、`12-*.log` |
-| Linux GDB sentinel（3 个脚本） | **待 Linux 执行** | 待生成 `reports/evidence/linux/13`–`15-*.log` |
+| Windows PE GDB 烟雾测试 | **已实际运行**（补充性）：两个栈脚本输出 OK sentinel；格式脚本在 MinGW `va_list` 断言处按预期失败、无 sentinel | [`reports/evidence/windows-gdb-pe-dryrun.txt`](reports/evidence/windows-gdb-pe-dryrun.txt) |
+| Linux 环境（WSL2 Ubuntu 24.04.5 LTS，x86-64） | **已实测**：GCC 13.3.0、GDB 15.1、glibc 2.39、make 4.3、readelf 2.42、Python 3.12.3、pwntools 4.15.1；ASLR=2 | [`reports/evidence/linux/00-environment.log`](reports/evidence/linux/00-environment.log)、[`day01-environment.txt`](reports/evidence/day01-environment.txt) |
+| Linux 构建、保护矩阵、ELFScope（Linux） | **通过**：5 个目标构建成功；保护矩阵与设计一致；Linux 上 35 个 unittest 也通过 | [`01-build.log`](reports/evidence/linux/01-build.log)、[`04-elfscope-security.log`](reports/evidence/linux/04-elfscope-security.log)、[`02-elfscope-tests.log`](reports/evidence/linux/02-elfscope-tests.log) |
+| 栈溢出 exploit / 修复版检查（Linux） | **通过**：输出 WIN marker、`PWNED_BY_RET2WIN`、flag；fixed 的 `name length=63`、无劫持、exit 0 | [`09-stack-exploit.log`](reports/evidence/linux/09-stack-exploit.log)、[`10-stack-fixed-check.log`](reports/evidence/linux/10-stack-fixed-check.log) |
+| 格式化字符串 exploit / 修复版检查（Linux） | **通过**：`%1$p` 泄露并与 `/proc/<pid>/maps` 交叉验证一致；`[+] Access granted.` 从字节 4920 开始；fixed 两个 probe 逐字回显、拒绝、exit 0 | [`11-format-exploit.log`](reports/evidence/linux/11-format-exploit.log)、[`12-format-fixed-check.log`](reports/evidence/linux/12-format-fixed-check.log) |
+| Linux GDB sentinel（3 个脚本） | **全部通过**：`GDB_EVIDENCE_OK: stack_overflow` / `stack_frame` / `format_string` | [`13-gdb-stack-overflow.log`](reports/evidence/linux/13-gdb-stack-overflow.log)、[`14`](reports/evidence/linux/14-gdb-stack-frame.log)、[`15`](reports/evidence/linux/15-gdb-format.log) |
+| 汇总 | **26 checks passed, 0 failed**（2026-12-29T06:49:36Z） | [`reports/evidence/linux/summary.txt`](reports/evidence/linux/summary.txt) |
+| 截图 / PNG | **尚未采集**：`screenshots/` 仅有说明文档，没有伪造截图 | [`screenshots/README.md`](screenshots/README.md) |
 | GitHub Actions CI | 已编写，**未在 GitHub 上实际运行** | [`.github/workflows/ci.yml`](.github/workflows/ci.yml) |
 
-**Windows 上未执行** `exploit.py` / `check_fixed.py` 的完整路径（没有 Linux 目标），只检查过 `--help` 与依赖缺失等失败路径。**Windows PE GDB 烟雾测试不是 Linux 验证**：PE 使用 MinGW ABI/地址布局，Linux 使用 SysV x86-64 ABI，`win()` 地址、栈偏移、`va_list` 布局都不同。
+**Windows 上未执行** `exploit.py` / `check_fixed.py` 的完整路径（没有 Linux 目标）；Windows PE GDB 烟雾测试只是补充性的控制流检查，**不是 Linux 验证**。Linux 的权威结果是上面的 `reports/evidence/linux/`。
 
-### 你需要手动做的最短路径
+### 2026-12-29 实际运行结果（摘要）
 
-1. 恢复 WSL/Ubuntu（详见 [`MANUAL_VERIFICATION.md`](MANUAL_VERIFICATION.md) 第 1 节；如果无法恢复，可使用任意 Ubuntu 24.04 机器或 GitHub Actions）。
-2. 在仓库根目录执行 `bash scripts/setup_linux.sh`（或手动安装 gcc、gdb、make、python3、pwntools）。
-3. 执行 `bash scripts/verify_linux.sh`。
-4. 把 `reports/evidence/linux/summary.txt`（以及失败步骤日志）回传/提交；按 `MANUAL_VERIFICATION.md` 第 5.3 节更新报告和笔记中的“待 Linux 实测”标记。
-5. （可选）推送到 GitHub，让 `.github/workflows/ci.yml` 的 `linux-lab` job 在真实 Ubuntu runner 上再次验证；将证据作为 artifact 上传。
+- **构建**：`make clean all` 成功；`stack_overflow/vulnerable` 出现预期的 `read` 溢出编译警告（故意的漏洞，不是构建失败）。
+- **栈溢出**：offset 72、ret gadget `0x40101a`、`win()` `0x401216`、payload 88 字节；拿到 shell 后执行命令，输出 `uid=1000(yzm)`、`FLAG{stack_overflow_lab_local_only}`，退出码 0；修复版输出 `(name length: 63 bytes)`，没有 marker/PWNED/flag，退出码 0。
+- **格式化字符串**：`g_authorized` ELF 偏移 `0x4030`；`%1$p` 泄露的地址与 `/proc/<pid>/maps` 求出的 PIE 基址一致；第二个 payload 使 `[+] Access granted.` 从字节 4920 开始并读出 flag；修复版对两个 probe 分别回显 `(length=4)`、`(length=11)`，只走 `[-] Access denied.`，退出码 0。
+- **GDB**：saved-RIP 槽读到 `0x4242424242424242`，`$rip` 停在 `ret`（`0x4012b2`，而非 `0x4242...`），`bt #1` 为 `0x4242...`；`$rbp - &name = 0x40`、`$rbp + 8 - &name = 0x48`；`vprintf` 的 `va_list` 第一个变参等于 `&g_authorized`。
+- **内存布局**：`08-memory-layout.log` 记录了一次实际运行（`code 0x401216`、`heap 0x2c7192a0`、`stack 0x7ffda1e14484` 等）；ASLR 使每次运行不同，`verify_linux.sh` 只跑了一次，多轮 ASLR 观察可按实验 README 手动进行。
+- **Linux 实测时发现并修复的脚本问题**：`scripts/env_check.sh` 与 `scripts/setup_linux.sh` 原先用 `pwn.__version__` 检查 pwntools；在 pwntools 4.15.1 中版本属性位于 `pwnlib.__version__`，导致误报“NOT IMPORTABLE”。已修复并重新运行，最终证据来自修复后的运行。`notes/week05` 的示例命令也同步修正。
 
-完整步骤、预期观察、常见问题和验收清单见 [`MANUAL_VERIFICATION.md`](MANUAL_VERIFICATION.md)。
+### 重新运行 / 复现
+
+```bash
+# 在 Ubuntu / WSL 的仓库根目录
+bash scripts/setup_linux.sh      # 如缺系统工具可用 --apt；创建 .venv 并安装 pwntools
+bash scripts/verify_linux.sh     # 生成 reports/evidence/linux/*.log 与 summary.txt
+cat reports/evidence/linux/summary.txt
+```
+
+`setup_linux.sh` 只在需要时重新安装依赖；`verify_linux.sh` 会自动优先使用 `.venv/bin/python`。2026-12-29 的运行环境与完整步骤见 [`MANUAL_VERIFICATION.md`](MANUAL_VERIFICATION.md)；Windows 机器现在可以运行 ELFScope 测试，但不能运行这些 Linux C 目标。若需要在 GitHub 上再次验证，推送后 `.github/workflows/ci.yml` 的 `linux-lab` job 会运行同样的一键脚本。
+
+> 当前无管理员权限的 WSL 故障排查记录见 `MANUAL_VERIFICATION.md` 第 1 节；2026-12-29 的恢复方式是重启 Windows，随后 `wsl --status` / `wsl -l -v` / Ubuntu 命令恢复正常。
 
 ---
 
 ## 快速开始
 
-### Windows（当前可运行的部分）
+### Windows（ELFScope 部分）
 
 前提：Python 3.10+（本机为 3.14.6）；ELFScope 只用标准库。
 
@@ -65,7 +80,7 @@ py -3 tools\run_elfscope.py inventory path\to\elf\directory --format json
 
 实际 Windows 证据中的测试与样本命令见 [`reports/evidence/windows-tool-verification.txt`](reports/evidence/windows-tool-verification.txt)。Windows 上不能构建/运行本项目的 Linux C 目标；`experiments/*.py` 需要 Linux 目标。
 
-### Linux x86-64（目标环境；待执行）
+### Linux x86-64（目标环境；2026-12-29 已在 WSL2 实测通过）
 
 前提：Ubuntu 24.04（含 WSL2）、GCC、GNU make、GDB、readelf、Python 3、pwntools。构建目标使用了 GNU ld 的 `-z execstack`/`-z norelro` 等选项，必须在 Linux 上构建。
 
@@ -100,24 +115,24 @@ gdb -q -batch -x experiments/format_string/gdb/inspect_vprintf.gdb \
     --args build/format_string/vulnerable
 ```
 
-> 一键验证的步骤与预期标记、`RESULT: PASS` 判定见 [`MANUAL_VERIFICATION.md`](MANUAL_VERIFICATION.md) 第 3 节。当前 **尚未运行**，不要把这些命令的预期输出当作结果。
+> 一键验证的步骤、预期标记与 `RESULT: PASS` 判定见 [`MANUAL_VERIFICATION.md`](MANUAL_VERIFICATION.md) 第 3 节。当前离线证据已经包含 09–15 各步日志；上述命令用于复现或修改后重跑。
 
 ---
 
 ## 8 周路线与当前交付
 
-| 周次 | 主题 | 交付物 | 动态验证状态 |
+| 周次 | 主题 | 交付物 | 验证状态（Linux，2026-12-29） |
 |---|---|---|---|
-| Day 01 / W1 | 环境、目录、ELF 基础 | 环境脚本、ELFScope 解析器/测试、W1 笔记 | ELFScope 已在 Windows 测试；Linux 环境脚本待运行 |
-| W2 | C 与内存布局 | `layout_demo`、W2 笔记 | 待 Linux |
-| W3 | 栈溢出研究 | 漏洞/修复 C、W3 笔记 | 待 Linux（Windows PE 栈帧烟雾通过） |
-| W4 | GDB 与反汇编 | 三个 GDB 脚本、W4 笔记 | 栈脚本在 PE 烟雾通过；格式脚本按预期在 MinGW `va_list` 处失败；Linux 待验证 |
-| W5 | pwntools 与漏洞验证 | 栈 exploit、`check_fixed`、W5 笔记 | 待 Linux |
-| W6 | 格式化字符串 | 源码、exploit、`check_fixed`、GDB、W6 笔记 | 待 Linux |
-| W7 | ELF 自动化工具 | `elfscope` CLI、测试、真实样本扫描、W7 笔记 | 已在 Windows 测试；Linux 待复核 |
-| W8 | 缓解措施与总结 | 保护矩阵、报告、W8 笔记、验收清单 | 设计已写；Linux 实测待回填 |
+| Day 01 / W1 | 环境、目录、ELF 基础 | 环境脚本、ELFScope 解析器/测试、W1 笔记 | 环境检查通过；35 个 unittest 通过；ELF 字段观察已有实际日志 |
+| W2 | C 与内存布局 | `layout_demo`、W2 笔记 | `08-memory-layout.log` 实际运行；保护矩阵符合预期 |
+| W3 | 栈溢出研究 | 漏洞/修复 C、W3 笔记 | 构建 + exploit + fixed 检查；GDB 栈帧/溢出 sentinel 通过 |
+| W4 | GDB 与反汇编 | 三个 GDB 脚本、W4 笔记 | 三个实际 Linux GDB 运行均输出 sentinel |
+| W5 | pwntools 与漏洞验证 | 栈 exploit、`check_fixed`、W5 笔记 | ret2win 成功；fixed 未被劫持（name length=63） |
+| W6 | 格式化字符串 | 源码、exploit、`check_fixed`、GDB、W6 笔记 | 泄露 + `%hn` 写入成功；fixed 拒绝；GDB `va_list` 断言通过 |
+| W7 | ELF 自动化工具 | `elfscope` CLI、测试、真实样本扫描、W7 笔记 | Linux 测试与 CLI（info/security/compare/inventory）通过；Windows 真实样本扫描保留 |
+| W8 | 缓解措施与总结 | 保护矩阵、报告、W8 笔记、验收清单 | 实际矩阵与设计一致；26 项验证 PASS；报告已回填 |
 
-8 周课程内容在本交付周期内按路线完成；这不表示已经实际经历了 8 周的 Linux 实验。
+8 周课程内容在本交付周期内按路线完成；这不表示已经实际经历了 8 周的课程周期。Linux 动态结果于 2026-12-29 首次完整取得。
 
 ---
 
@@ -126,13 +141,13 @@ gdb -q -batch -x experiments/format_string/gdb/inspect_vprintf.gdb \
 ```text
 Binary-Security-Lab/
 ├── README.md                      # 本文件：入口、状态与快速开始
-├── MANUAL_VERIFICATION.md         # WSL 恢复后的手动验证、预期观察、验收清单
+├── MANUAL_VERIFICATION.md         # 验证手册：步骤、预期观察、故障排查、验收清单（含 2026-12-29 实测记录）
 ├── Makefile                       # 构建 5 个 Linux 目标；test / verify / clean
 ├── requirements.txt               # pwntools 版本范围
 ├── LICENSE                        # MIT
 ├── docs/
 │   ├── architecture.md            # 设计契约：目录、构建矩阵、实验设计、ELFScope CLI
-│   └── diagrams/                  # 可选的图示/占位说明
+│   └── diagrams/README.md         # 可选图示与机制速览
 ├── src/
 │   ├── stack_overflow/{vulnerable.c,fixed.c}
 │   ├── format_string/{vulnerable.c,fixed.c}
@@ -158,16 +173,17 @@ Binary-Security-Lab/
 │   ├── format-string-analysis.md
 │   ├── mitigation-analysis.md
 │   └── evidence/
+│       ├── day01-environment.txt  # Linux 实测环境（2026-12-29）
 │       ├── windows-tool-verification.txt
 │       ├── windows-c-syntax-check.txt
 │       ├── windows-gdb-pe-dryrun.txt
-│       └── linux/                 # 待 verify_linux.sh 生成
+│       └── linux/                 # 2026-12-29 实跑生成的 00–15 日志与 summary.txt
 ├── notes/                         # 8 周笔记、Day 01、研究日志、阅读清单
-├── screenshots/README.md          # 证据/截图规范；以 reports/evidence 为准
-└── .github/workflows/ci.yml       # Windows unittest + Linux verify CI
+├── screenshots/README.md          # 证据/截图规范；目前无 PNG
+└── .github/workflows/ci.yml       # Windows unittest + Linux verify CI（未在 GitHub 运行）
 ```
 
-> 证据/截图必须以真实终端日志为准；不要伪造截图或结果。`reports/evidence/linux/` 在运行验证前不存在。
+> 证据必须以真实终端日志为准；不要伪造截图或结果。当前 `reports/evidence/linux/` 已存在，`screenshots/` 仍只有说明。
 
 ---
 
@@ -184,33 +200,43 @@ Binary-Security-Lab/
   - [`experiments/memory_layout/README.md`](experiments/memory_layout/README.md)
 - 工具说明：[`tools/README.md`](tools/README.md)
 - 设计契约：[`docs/architecture.md`](docs/architecture.md)
-- 手动验证：[`MANUAL_VERIFICATION.md`](MANUAL_VERIFICATION.md)
+- 验证手册与证据：[`MANUAL_VERIFICATION.md`](MANUAL_VERIFICATION.md)、[`reports/evidence/linux/summary.txt`](reports/evidence/linux/summary.txt)
 
 ---
 
-## 预期保护矩阵（设计值，待 Linux 实测）
+## 保护矩阵（Linux 实测，2026-12-29）
 
-| 目标 | PIE | NX | Canary | RELRO | FORTIFY | 说明 |
+来源：[`reports/evidence/linux/04-elfscope-security.log`](reports/evidence/linux/04-elfscope-security.log)，由 `verify_linux.sh` 的步骤 `04-elfscope-security` 在真实构建产物上运行 ELFScope 得到；与 Makefile 的设计预期一致。
+
+| 目标 | PIE | NX | Canary | RELRO | FORTIFY | Stripped |
 |---|---|---|---|---|---|---|
-| `stack_overflow/vulnerable` | disabled | disabled | disabled | none | disabled | 可执行栈 + 无 canary/PIE；ret2win 与可执行栈两条教学路线 |
-| `stack_overflow/fixed` | enabled | enabled | enabled | full | enabled（启发式） | 有界 `fgets` + 加固编译 |
-| `format_string/vulnerable` | enabled | enabled | enabled | full | disabled | 全保护仍可被格式串利用；必须关闭 FORTIFY 才能展示 `%n` 写入 |
-| `format_string/fixed` | enabled | enabled | enabled | full | enabled（启发式） | 固定字面量格式 + 加固编译 |
-| `memory_layout/layout_demo` | disabled | enabled | disabled | none | disabled | 仅用于地址/ASLR 演示 |
+| `stack_overflow/vulnerable` | disabled | disabled | disabled | none | disabled | no |
+| `stack_overflow/fixed` | enabled | enabled | enabled | full | enabled | no |
+| `format_string/vulnerable` | enabled | enabled | enabled | full | disabled | no |
+| `format_string/fixed` | enabled | enabled | enabled | full | enabled | no |
+| `memory_layout/layout_demo` | disabled | enabled | disabled | none | disabled | no |
 
-**重要**：这是基于根 `Makefile` 的设计目标，**不是实测输出**。Linux 上 `make clean all` 后，应使用 `py -3 tools/run_elfscope.py security ...`（或 `python3`）并对照 `readelf` 复核，结果写入 `reports/evidence/linux/`。FORTIFY 检测为基于 `__*_chk` 符号的启发式；不要仅凭工具输出下结论。
+说明：
+
+- `stack_overflow/vulnerable` 为 `ET_EXEC`、可执行栈、无 canary/PIE/RELRO；`stack_overflow/fixed` 的 `__printf_chk` 与 `__stack_chk_fail`、`PT_GNU_RELRO + BIND_NOW`、`PT_GNU_STACK` 无 PF_X 都被实际检测到。
+- `format_string/vulnerable` 的 PIE/NX/Canary/RELRO 全开、FORTIFY 关闭，仍可被格式串利用；`format_string/fixed` 的 FORTIFY 开启。
+- `memory_layout/layout_demo` 仅用于内存布局演示，设计为 no-PIE、无 canary/RELRO/FORTIFY、NX 开启。
+- FORTIFY 是 ELFScope 基于 `__*_chk` 导入符号的启发式（例如 `__printf_chk`）；`readelf`/反汇编交叉核对仍是推荐做法，但本次保护矩阵来自真实 Linux 构建，不是设计值。
+- `stack_overflow/fixed` 的 Canary 实际符号为 `__stack_chk_fail`；`format_string` 两目标也检测到 canary（本次 GCC/glibc 构建结果）。
 
 ---
 
 ## 已知限制与诚实记录
 
-- **Linux 动态部分未验证**是当前最大缺口；任何报告/笔记/README 中与 Linux 运行结果有关的内容均需在实测后回填。当前没有 `reports/evidence/linux/summary.txt`。
-- ELFScope 是只读启发式工具：PIE、Canary、FORTIFY 的检测依赖 ET_DYN/符号等特征；它不反汇编、不执行、不替代动态验证。
-- 格式化字符串 payload 混用 positional/non-positional 格式说明符；`$` 位置参数是 POSIX 扩展，POSIX 规定这种混用行为未定义。该 payload 依赖 **glibc x86-64** 的具体行为，不是可移植写法。`%hn` 还依赖 `unsigned long *` 与 `short *` 的表示差异（x86-64 小端）。详见格式化字符串分析报告与实验 README。
-- `format_string/vulnerable` 的 FORTIFY 关闭是教学所需；不要把这个配置用于真实项目。
-- Windows PE GDB 烟雾测试的 MinGW ABI 与 Linux 不同；其栈偏移和栈帧观察不能当作 Linux 结论。
-- 本实验只覆盖单一输入路径、x86-64、Linux/glibc；不包含堆利用、远程服务、CFI/CET、ASLR 暴力等。
-- 仓库中还包含 “预期输出” 的文字（均标注“待 Linux 验证”）；执行验证后必须以实际日志更新这些标记。
+- **仍需注意的证据边界**：`screenshots/` 还没有 PNG；GitHub Actions 尚未在 GitHub 上实际运行（只提供了可推送的 workflow）；`verify_linux.sh` 只做一次内存布局运行，重复 ASLR 观察需按实验 README 手动进行。
+- **修复版验证的边界**：`check_fixed.py` 用与原 exploit 相同的 payload 做负向检查，证明“给定 payload 在给定目标/环境下没有成功”，不证明不存在其他漏洞；代码审查和更广泛测试仍然必要。
+- **平台相关**：格式化字符串 payload 混用 positional/non-positional 格式说明符；`$` 是 POSIX 扩展，POSIX 规定这种混用行为未定义；该 payload 依赖 **glibc x86-64** 的具体行为，不是可移植写法。`%hn` 依赖 `unsigned long *` 与 `short *` 的表示差异（x86-64 小端）。Linux 实测成功不等同于可移植性保证。
+- **FORTIFY 配置**：`format_string/vulnerable` 的 FORTIFY 关闭是教学所需；不要把这个配置用于真实项目。
+- **工具边界**：ELFScope 是只读启发式工具（PIE/Canary/FORTIFY 依赖 ET_DYN、符号等特征），不反汇编、不执行，不能替代动态验证；Linux 上实际测试和 CLI 运行已通过，但输入样本/编译器版本改变时仍需复核。
+- **Windows 证据定位**：Windows PE GDB 烟雾测试使用 MinGW ABI，与 Linux 的 SysV x86-64 ABI 不同；它的 sentinel 结果只用于验证脚本控制流，Linux 结论以 `reports/evidence/linux/` 为准。
+- **一次运行的数据**：GDB/exploit 中的具体地址（如 `0x401216`、`0x555555554000`、堆/栈地址）会因构建、ASLR、环境不同而变化；它们是证据示例，不是固定常量或断言。
+- **范围限制**：只覆盖单一输入路径、x86-64、Linux/glibc；不包含堆利用、远程服务、CFI/CET、ASLR 暴力等。构建警告（漏洞版 `read` 溢出）是教学内容，不是需要修复的构建错误。
+- **历史排查**：2026-12-28 WSL 曾因 VM 卡死无法使用；2026-12-29 重启 Windows 后恢复并完成验证。详细经过见 `MANUAL_VERIFICATION.md` 与 `notes/research-log.md`。
 
 ---
 

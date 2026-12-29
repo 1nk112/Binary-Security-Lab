@@ -2,7 +2,7 @@
 
 > **本周研究问题**：一个 Linux 可执行文件内部记录了哪些信息？内核和动态链接器是如何根据这些信息把程序加载并运行起来的？
 >
-> **验证状态**：本周的多数命令需要在 Linux 上对 `build/` 中的目标执行，**目前尚未执行（WSL 暂不可用）**。下文出现的具体字段值、保护矩阵与输出均为“预期/待 Linux 验证”；Windows 上 ELFScope 的测试结果以 [`reports/evidence/windows-tool-verification.txt`](../reports/evidence/windows-tool-verification.txt) 为准。
+> **验证状态（2026-12-29 更新）**：本周的 ELF 观察已在 Linux/WSL 上实际执行。真实产物为 `build/` 下的五个目标，ELFScope 的 `info`/`security`/`compare`/`inventory` 输出保存在 [`reports/evidence/linux/`](../reports/evidence/linux/) 的 `03`–`07` 日志；Linux 环境检查见 `00-environment.log`。下文的具体字段与保护矩阵均以这些日志为准，未单独留档的 `readelf`/`file` 输出会明确标注，读者可自行重跑。Windows 证据（含 PE 干跑）仅作补充。
 
 ## 1. 为什么先学 ELF
 
@@ -68,7 +68,7 @@ ELF 文件开头固定是 4 个 magic 字节：`0x7f 'E' 'L' 'F'`（十六进制
 - `e_entry` 不是 `main` 的地址，而是 `_start`（来自 `crt1.o` 等启动代码）的地址。`_start` 负责从栈上取出 `argc/argv/envp`、设置对齐，然后调用 `__libc_start_main`，最终才调用 `main`。
 - `ET_DYN` 不等于“动态库”。PIE 可执行文件同样是 `ET_DYN`；区别在于它通常带有 `PT_INTERP`（解释器）并且是一个可执行入口。共享库也是 `ET_DYN`，但没有 `PT_INTERP`。
 
-命令（Linux，待执行）：
+命令（Linux 可复现；ELFScope 实测字段见 `03`/`05` 日志；`readelf`/`file` 的原始终端输出未单独留档）：
 
 ```bash
 readelf -h build/stack_overflow/vulnerable
@@ -76,7 +76,7 @@ readelf -h build/stack_overflow/fixed
 file build/stack_overflow/vulnerable build/stack_overflow/fixed
 ```
 
-**预期（待 Linux 验证）**：`vulnerable` 的 `Type` 为 `EXEC`，`fixed` 的 `Type` 为 `DYN`；`file` 对 `vulnerable` 显示 "executable"，对 `fixed` 显示 "pie executable"。`vulnerable` 的入口和符号地址不随运行改变（非 PIE），`fixed` 的入口是相对偏移，运行时需加上加载基址。具体数值以实际输出为准。
+**实测核对**：`03-elfscope-info-stack-vuln.log` 记录 `build/stack_overflow/vulnerable` 为 `ELF64 (little-endian)`、`ET_EXEC`、`EM_X86_64`、`Entry 0x401130`、解释器 `/lib64/ld-linux-x86-64.so.2`、Build ID `22ee488a…`；`05-elfscope-compare-stack.log` 记录 `fixed` 为 `ET_DYN`、`Entry 0x11d0`。`vulnerable` 是非 PIE，符号地址固定（`win` = `0x401216`）；`fixed` 是 PIE，入口 0x11d0 是相对加载基址的偏移，运行时需加上加载基址。`file` 输出未在日志中保存，可重跑对照；以上数值以所引日志为准。
 
 ## 4. Program Header：运行时如何映射
 
@@ -113,14 +113,14 @@ ELF64 的 Program Header 共 56 字节：
 - 对 `ET_DYN`：运行时地址 = **加载基址（load bias）** + 文件中的虚拟地址（`p_vaddr`、`e_entry`、符号值等）。PIE 的基址由内核/加载器随机选择，通常是页对齐的。
 - 段内文件偏移换算：若 `vaddr` 落在 `[p_vaddr, p_vaddr + p_filesz)`，则 `file_offset = vaddr - p_vaddr + p_offset`；落在 `[p_vaddr + p_filesz, p_vaddr + p_memsz)` 的部分对应 `.bss`，在内存中补零、不占文件字节。
 
-命令（Linux，待执行）：
+命令（Linux 可复现；`03` 日志含 `vulnerable` 的程序头表）：
 
 ```bash
 readelf -lW build/stack_overflow/vulnerable
 readelf -lW build/stack_overflow/fixed
 ```
 
-**预期（待 Linux 验证）**：`vulnerable` 的 `GNU_STACK` 一行为 `RWE`（因为 Makefile 中链接了 `-Wl,-z,execstack`），`fixed` 的 `GNU_STACK` 为 `RW`（`-Wl,-z,noexecstack`）；`fixed` 带有 `GNU_RELRO` 与 `INTERP`，`vulnerable` 没有 `GNU_RELRO`。`vulnerable` 是 `EXEC`，其 `LOAD` 段虚拟地址通常从 `0x400000` 附近开始；`fixed` 是 `DYN`，`LOAD` 段使用相对虚拟地址（常从 0 开始）。
+**实测核对**：`03-elfscope-info-stack-vuln.log` 中 `vulnerable` 的 `PT_GNU_STACK` 权限为 `rwx`（对应 Makefile 的 `-Wl,-z,execstack`），`PT_LOAD` 段位于 `0x400000`–`0x403xxx`，并有 `PT_INTERP` 指向 `/lib64/ld-linux-x86-64.so.2`；`04-elfscope-security.log` 与 `05` 日志确认 `fixed` 的 NX 为 `enabled`、RELRO 为 `full`、PIE 为 `enabled`，且没有可执行栈。`fixed` 的完整程序头表未单独留档；`vulnerable` 没有 `PT_GNU_RELRO`，其 RELRO 为 `none`。这些字段与 Makefile 设计一致。
 
 ## 5. Section Header：链接与分析的视角
 
@@ -158,7 +158,7 @@ ELF64 的 Section Header 共 64 字节：
 | `.note.gnu.build-id` | 构建 ID | 可用于标识同一个二进制；`readelf -n` 查看 |
 | `.rela.dyn` / `.rela.plt` | 重定位表 | RELRO/PLT 相关 |
 
-命令（Linux，待执行）：
+命令（Linux 可复现；`03` 日志含 `vulnerable` 的节头表）：
 
 ```bash
 readelf -SW build/stack_overflow/vulnerable
@@ -167,7 +167,7 @@ readelf -n build/stack_overflow/vulnerable   # 查看 build-id / 属性
 readelf -p .comment build/stack_overflow/vulnerable   # 查看编译器版本
 ```
 
-**预期（待 Linux 验证）**：两个目标都有 `.text`、`.data`、`.bss`、`.got`、`.dynsym`、`.symtab`（编译带 `-g` 且未 strip）；`fixed` 有 `.init_array`/`.fini_array`、`.rela.plt` 等。`.bss` 的 `sh_type` 会显示为 `NOBITS`。`stack_overflow/vulnerable` 因关闭了 PIE，`.text` 的地址通常在 `0x401000` 附近；`fixed` 的节地址是相对偏移（常见 `0x1000` 级别）。
+**实测核对**：`03` 日志中 `vulnerable` 有 `.text`（`0x401130`，大小 `0x1ab`）、`.rodata`、`.data`（`0x4033d8`）、`.bss`（`0x4033e8`，类型 `SHT_NOBITS`）、`.got`、`.got.plt`、`.dynsym`、`.symtab`（未 strip，含 44 项）与 `.rela.plt` 等；`.comment` 记录编译器 `GCC: (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0`。`fixed` 未单独保存节头表，但 `03`/`04`/`05` 日志显示它未 strip，且启用 PIE/NX/Canary/Full RELRO/FORTIFY。`fixed` 的节地址不应从本笔记推测，需重跑 `readelf -SW` 查看。
 
 ## 6. 符号表：找到 `win` 和 `g_authorized`
 
@@ -186,7 +186,7 @@ readelf -p .comment build/stack_overflow/vulnerable   # 查看编译器版本
 - `.symtab` 是完整符号表，包含局部函数、静态变量、源码变量等；`strip` 或 `-s` 会移除它。
 - 因此：**stripped 只能说明没有 `.symtab`，不代表 ELFScope 的所有启发式检测都会失效**——像 `__stack_chk_fail`、`__printf_chk` 这种导入符号通常仍在 `.dynsym` 中。
 
-命令（Linux，待执行）：
+命令（Linux 可复现；实测符号见 `03`、`09`、`11`、`15` 日志与 GDB 输出）：
 
 ```bash
 readelf -sW build/stack_overflow/vulnerable | grep -E 'win|handle_input|g_authorized| main$'
@@ -195,11 +195,11 @@ nm -n build/stack_overflow/vulnerable | tail
 nm -D build/stack_overflow/vulnerable | head
 ```
 
-**预期（待 Linux 验证）**：
+**实测核对**：
 
-- `stack_overflow/vulnerable` 的 `.symtab` 中能找到 `win`、`handle_input`、`main`；`win` 有函数符号值（非 PIE 下为固定地址）。
-- `format_string/vulnerable` 的符号中有 `g_authorized`（`OBJECT`）；因为编译选项含 `-fPIE`，它的 `st_value` 是相对偏移，运行时地址 = PIE 基址 + `st_value`。第 6 周的 Exploit 正是用这一点验证泄露出来的地址。
-- `format_string/vulnerable` 的 `.symtab` 中有 `show_banner`（`static` 函数也会出现在 `.symtab`，但不会出现在 `.dynsym`）。
+- `03` 日志显示 `stack_overflow/vulnerable` 的 `.symtab` 有 44 项；选中符号中 `win` 值为 `0x401216`（大小 63，`FUNC GLOBAL`）、`main` 为 `0x4012b3`、`_start` 为 `0x401130`。非 PIE 下 `win` 的固定地址正是第 5 周 payload 使用的 `win` 地址（`09` 日志）。
+- `format_string/vulnerable` 是 PIE；`11` 日志记录 `g_authorized` 的 ELF 偏移为 `0x4030`，泄露出的 PIE 基址为 `0x632497637000`（该次运行示例），运行时地址 = 基址 + `0x4030`；`15` GDB 日志中 `g_authorized` 的运行时地址为 `0x555555558030`，减去同一偏移 `0x4030` 可推得该次基址 `0x555555554000`（`15` 未直接打印基址）。不同运行基址不同，不能写死。
+- `format_string/vulnerable` 的 `show_banner` 是 `static` 函数，出现在 `.symtab` 而不在 `.dynsym`；`15` GDB 日志以 `show_banner` 为断点（当次运行地址 `0x555555555286`）。源码与 GDB 输出均支持这一点。
 
 ## 7. 动态链接：`PT_DYNAMIC`、依赖与重定位
 
@@ -223,7 +223,7 @@ PLT/GOT 的简化模型：
 - 之后的调用直接通过 GOT 跳转。
 - **延迟绑定（lazy binding）** 使 GOT 在运行期仍需可写；**Full RELRO** 通过 `-Wl,-z,now`（`BIND_NOW`）在加载时完成全部重定位，再把 RELRO 区域设为只读；**Partial RELRO** 只保护一部分（通常 `.got` 只读，但 `.got.plt` 仍可写）。
 
-命令（Linux，待执行）：
+命令（Linux 可复现；实测动态字段见 `03`–`06` 日志）：
 
 ```bash
 readelf -dW build/stack_overflow/vulnerable
@@ -232,7 +232,7 @@ ldd build/stack_overflow/vulnerable
 readelf -rW build/stack_overflow/vulnerable | head
 ```
 
-**预期（待 Linux 验证）**：两个目标都依赖 `libc.so.6`（`DT_NEEDED`）；`fixed` 的 `.dynamic` 中会出现 `BIND_NOW`（或等价的 `FLAGS` 立即绑定标志）并带有 `GNU_RELRO`，`vulnerable` 没有；ELFScope 的 RELRO 判定会把 `GNU_RELRO + BIND_NOW` 判为 Full、只有 `GNU_RELRO` 判为 Partial、都没有判为 None。实际输出以 `readelf` 和 ELFScope 为准。
+**实测核对**：`03` 日志记录 `vulnerable` 的动态依赖 `DT_NEEDED: libc.so.6`，`BIND_NOW: no`，`TEXTREL: no`，`DT_RPATH`/`DT_RUNPATH` 均为空；`05` 与 `06` 的 compare 日志记录 `fixed` 与 `format_string` 的两个目标均为 `libc.so.6`、`BIND_NOW` 为 `yes`，其中 `stack_overflow/fixed` 的 RELRO 为 `full`。`04` 日志还显示 `vulnerable` 的 RELRO 为 `none`、`fixed` 为 `full`（`PT_GNU_RELRO + BIND_NOW`）。`ldd` 与 `readelf -d` 的原始输出未单独留档，可重跑核对。
 
 安全相关的两个动态字段：
 
@@ -269,7 +269,7 @@ python3 tools/run_elfscope.py inventory DIR [--format text|markdown|json]
 本周可以这样对照 `readelf` 的结果：
 
 ```bash
-# 均需在 Linux 上先 make all（待执行）
+# 已在 Linux 上执行；真实输出见 reports/evidence/linux/03–07 日志
 python3 tools/run_elfscope.py info build/stack_overflow/vulnerable --format text
 python3 tools/run_elfscope.py security build/stack_overflow/vulnerable build/stack_overflow/fixed --format markdown
 python3 tools/run_elfscope.py inventory build --format markdown
@@ -283,7 +283,7 @@ Windows 上可以运行 ELFScope 的单元测试（测试夹具在运行时合�
 py -3 -m unittest discover -s tests -v
 ```
 
-> **Windows 单元测试结果以 [`reports/evidence/windows-tool-verification.txt`](../reports/evidence/windows-tool-verification.txt) 为准。** Linux 上对真实编译产物的 `info/security/compare/inventory` 运行结果属于 `scripts/verify_linux.sh` 的步骤 03–07，当前**待 Linux 验证**。
+> **Windows 单元测试结果以 [`reports/evidence/windows-tool-verification.txt`](../reports/evidence/windows-tool-verification.txt) 为准；Linux 结果以 [`reports/evidence/linux/`](../reports/evidence/linux/) 为准。** Linux 上对真实编译产物的 `info/security/compare/inventory` 已在 `scripts/verify_linux.sh` 步骤 03–07 中实际运行：`02` 日志为 35 个 unittest，`03`–`07` 为真实目标与 `build` 目录输出（含 ELF32 大端样本的 Windows 证据另存）。
 
 ## 10. 自测题（先想再展开答案）
 
@@ -339,18 +339,18 @@ py -3 -m unittest discover -s tests -v
 
 | 产出 | 位置 | 状态 |
 |---|---|---|
-| 本笔记 | `notes/week01-elf-basics.md` | 已写完 |
-| Makefile 与编译矩阵 | `Makefile`、`docs/architecture.md` 第 3 节 | 已就绪；Linux 编译待执行 |
-| ELF 观察命令 | 本笔记第 3–7 节 | 待 Linux 执行 |
-| ELFScope 信息/保护输出 | `tools/run_elfscope.py` | 工具可运行；Linux 实测待执行；Windows 测试证据见 `reports/evidence/windows-tool-verification.txt` |
-| 环境检查证据 | `reports/evidence/day01-environment.txt` | 待 Linux 生成 |
+| 本笔记 | `notes/week01-elf-basics.md` | 已写完并按 Linux 实测更新 |
+| Makefile 与编译矩阵 | `Makefile`、`docs/architecture.md` 第 3 节 | Linux 编译已实际执行（`01-build.log`；`vulnerable` 有预期的 read 溢出警告） |
+| ELF 观察命令 | 本笔记第 3–7 节 | 已通过 ELFScope（`03`–`07` 日志）核对；`readelf`/`file` 输出未单独留档，可重跑 |
+| ELFScope 信息/保护输出 | `tools/run_elfscope.py` | Linux 35 个 unittest PASS（`02` 日志）与真实目标 CLI 输出（`03`–`07`）；Windows 证据另存 |
+| 环境检查证据 | `reports/evidence/day01-environment.txt`、`reports/evidence/linux/00-environment.log` | 已生成（Ubuntu 24.04.5 / GCC 13.3.0 / GDB 15.1 / pwntools 4.15.1 / ASLR=2） |
 
 记录到 `research-log.md` 时，建议至少记下：GCC 版本、`readelf -h` 中 `Type/Entry`、主要 `LOAD` 段、`GNU_STACK` 权限、`GNU_RELRO` 与 `BIND_NOW` 是否存在、`win` 的符号值、`g_authorized` 的符号值。它们会直接支撑第 3、5、6、8 周的分析。
 
 ## 12. 下一步
 
-1. 恢复 WSL，完成 Day 01 检查（见 [`day01-environment.md`](day01-environment.md)）。
-2. 执行 `make all`，用 `readelf` 与 ELFScope 对照观察 5 个目标。
+1. Day 01 环境检查已完成（2026-12-29，见 [`day01-environment.md`](day01-environment.md) 与 `reports/evidence/day01-environment.txt`）。
+2. `make clean all` 已在 Linux 上执行；如需补充 `readelf`/`file` 的终端记录，可在 WSL 中重跑本笔记第 3–7 节的命令，并与 ELFScope 的 `03`–`07` 日志对照。
 3. 进入第 2 周：[`week02-memory-layout.md`](week02-memory-layout.md)，把静态 ELF 结构和进程运行时的地址空间对应起来。
 
 延伸阅读见 [`reading-list.md`](reading-list.md) 中“第 1 周”部分：ELF 规范、`readelf`/`objdump`/`nm` 手册、*Practical Binary Analysis* 的相关章节。

@@ -23,7 +23,7 @@
 这些不是“外部阅读”，但优先级最高——它们定义了本仓库的契约、证据与安全边界：
 
 1. [`docs/architecture.md`](../docs/architecture.md)：范围、目录、编译矩阵、实验设计、ELFScope CLI 契约、证据规则。
-2. [`MANUAL_VERIFICATION.md`](../MANUAL_VERIFICATION.md)：WSL 恢复后的逐步验证、证据生成与验收清单。
+2. [`MANUAL_VERIFICATION.md`](../MANUAL_VERIFICATION.md)：逐步验证、证据生成与验收清单（2026-12-29 已在 WSL/Linux 实际运行并通过；手册保留复现与回归步骤）。
 3. [`notes/README.md`](README.md)：学习节奏与当前验证状态。
 4. 8 周笔记（[`week01`](week01-elf-basics.md) … [`week08`](week08-mitigations.md)）：先读笔记，再按其中命令做。
 5. 每个实验自己的说明：`experiments/stack_overflow/README.md`、`experiments/format_string/README.md`、`experiments/memory_layout/README.md`；工具说明：`tools/README.md`。
@@ -115,7 +115,7 @@
 
 1. **先问题，后资料**：每周从研究问题出发，读完能回答“为什么/怎么验证”即可，不追求把书从头读到尾。
 2. **一手资料优先**：规范、源码、官方文档 > 教程 > 博客/视频。遇到冲突时，以 ELF 原始字段、实际运行结果和源码行为为准。
-3. **读一点，做一点**：每读一个概念，就在本仓库目标上找对应证据（`readelf` 字段、GDB 寄存器、ELFScope 输出）。不能验证的，标记“待 Linux 验证”。
+3. **读一点，做一点**：每读一个概念，就在本仓库目标上找对应证据（`readelf` 字段、GDB 寄存器、ELFScope 输出）；本项目的 Linux 结果已保存到 `reports/evidence/linux/` 与 `reports/evidence/day01-environment.txt`。尚不能本地复现的内容，明确标为“未验证/待手动复现”，不把设计值当成结果。
 4. **写下来**：用 `research-log.md` 的模板记录“问题 → 方法 → 产出 → 状态 → 下一步”；把“我原以为”“实际是”“为什么”写清楚。
 5. **警惕过时内容**：老文章/题解常假设 32 位、无 PIE、无 Canary、无 NX、可执行栈。读原理时问：在现代编译选项下还成立吗？本项目为什么还要保留这些弱化选项？
 6. **边界意识**：阅读的是利用技术，实践只在本项目/授权靶场。不要将 payload 或攻击方法用于未授权的系统。

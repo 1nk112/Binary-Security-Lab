@@ -1,0 +1,45 @@
+# ELFScope comparison
+
+- A: `build/format_string/vulnerable`
+- B: `build/format_string/fixed`
+
+## ELF metadata
+
+| Property | A | B |
+|---|---|---|
+| Class | ELF64 | ELF64 |
+| Type | ET_DYN | ET_DYN |
+| Machine | EM_X86_64 | EM_X86_64 |
+| Entry | 0x1140 | 0x1210 |
+| Interpreter | /lib64/ld-linux-x86-64.so.2 | /lib64/ld-linux-x86-64.so.2 |
+| Build ID | ec7ec67c9f4316e17dad75ae83ef6b16366478ff | 1ae6cfa7989f3ec8474e5e24ab133e887ccc47d2 |
+| Stripped | no | no |
+
+## Protection checks
+
+| Check | A | B |
+|---|---|---|
+| PIE | enabled | enabled |
+| NX | enabled | enabled |
+| Stack Canary | enabled | enabled |
+| RELRO | full | full |
+| FORTIFY | disabled | enabled |
+| Stripped | no | no |
+| BIND_NOW | yes | yes |
+| Executable stack | no | no |
+| RPATH | none | none |
+| RUNPATH | none | none |
+| TEXTREL | disabled | disabled |
+| W+X segment | none | none |
+
+## Dynamic dependencies
+
+| A | B |
+|---|---|
+| `libc.so.6` | `libc.so.6` |
+
+## Key differences
+
+- `entry`: `0x1140` -> `0x1210`
+- `build_id`: `ec7ec67c9f4316e17dad75ae83ef6b16366478ff` -> `1ae6cfa7989f3ec8474e5e24ab133e887ccc47d2`
+- FORTIFY: `disabled` -> `enabled`

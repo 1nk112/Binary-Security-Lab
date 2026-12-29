@@ -1,0 +1,100 @@
+[31m[1mpwndbg: [0m[31m[0m[91mloaded 200 pwndbg commands. Type [35mpwndbg [filter][0m[91m for a list.[0m
+[31m[1mpwndbg: [0m[31m[0m[91mcreated 12 GDB functions (can be used with print/break). Type [35mhelp function[0m[91m to see them.[0m
+
+=== [stack_overflow] handle_input disassembly ===
+Dump of assembler code for function handle_input:
+   0x0000000000401255 <+0>:	endbr64
+   0x0000000000401259 <+4>:	push   rbp
+   0x000000000040125a <+5>:	mov    rbp,rsp
+   0x000000000040125d <+8>:	sub    rsp,0x40
+   0x0000000000401261 <+12>:	mov    edx,0x11
+   0x0000000000401266 <+17>:	mov    esi,0x402049
+   0x000000000040126b <+22>:	mov    edi,0x1
+   0x0000000000401270 <+27>:	call   0x4010d0 <write@plt>
+   0x0000000000401275 <+32>:	test   rax,rax
+   0x0000000000401278 <+35>:	js     0x4012ad <handle_input+88>
+   0x000000000040127a <+37>:	lea    rax,[rbp-0x40]
+   0x000000000040127e <+41>:	mov    edx,0x100
+   0x0000000000401283 <+46>:	mov    rsi,rax
+   0x0000000000401286 <+49>:	mov    edi,0x0
+   0x000000000040128b <+54>:	call   0x401100 <read@plt>
+   0x0000000000401290 <+59>:	test   rax,rax
+   0x0000000000401293 <+62>:	jle    0x4012b0 <handle_input+91>
+   0x0000000000401295 <+64>:	lea    rax,[rbp-0x40]
+   0x0000000000401299 <+68>:	mov    rsi,rax
+   0x000000000040129c <+71>:	mov    edi,0x40205b
+   0x00000000004012a1 <+76>:	mov    eax,0x0
+   0x00000000004012a6 <+81>:	call   0x4010f0 <printf@plt>
+   0x00000000004012ab <+86>:	jmp    0x4012b1 <handle_input+92>
+   0x00000000004012ad <+88>:	nop
+   0x00000000004012ae <+89>:	jmp    0x4012b1 <handle_input+92>
+   0x00000000004012b0 <+91>:	nop
+   0x00000000004012b1 <+92>:	leave
+   0x00000000004012b2 <+93>:	ret
+End of assembler dump.
+
+=== [stack_overflow] run with overflow_input.bin (A*72 + B*8) ===
+Breakpoint 1 at 0x401255: file src/stack_overflow/vulnerable.c, line 43.
+[Thread debugging using libthread_db enabled]
+Using host libthread_db library "/lib/x86_64-linux-gnu/libthread_db.so.1".
+
+Breakpoint 1, handle_input () at src/stack_overflow/vulnerable.c:43
+43	{
+entry: saved-RIP slot = 0x7fffffffe558, name slot = 0x7fffffffe510 (saved-RIP slot - 72)
+Enter your name: Hello, AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABBBBBBBB!
+
+Program received signal SIGSEGV, Segmentation fault.
+0x00000000004012b2 in handle_input () at src/stack_overflow/vulnerable.c:61
+61	}
+
+=== [stack_overflow] crash state ===
+rax            0x59                0x59
+rbx            0x7fffffffe688      0x7fffffffe688
+rcx            0x0                 0x0
+rdx            0x0                 0x0
+rsi            0x7fffffffe360      0x7fffffffe360
+rdi            0x7fffffffe330      0x7fffffffe330
+rbp            0x4141414141414141  0x4141414141414141
+rsp            0x7fffffffe558      0x7fffffffe558
+r8             0x59                0x59
+r9             0x0                 0x0
+r10            0xffffffff          0xffffffff
+r11            0x202               0x202
+r12            0x1                 0x1
+r13            0x0                 0x0
+r14            0x403198            0x403198
+r15            0x7ffff7ffd000      0x7ffff7ffd000
+rip            0x4012b2            0x4012b2 <handle_input+93>
+eflags         0x10246             [ PF ZF IF RF ]
+cs             0x33                0x33
+ss             0x2b                0x2b
+ds             0x0                 0x0
+es             0x0                 0x0
+fs             0x0                 0x0
+gs             0x0                 0x0
+k0             0xe0e0ee0c          0xe0e0ee0c
+k1             0x11000             0x11000
+k2             0x0                 0x0
+k3             0x4000820           0x4000820
+k4             0x0                 0x0
+k5             0x0                 0x0
+k6             0x0                 0x0
+k7             0x0                 0x0
+fs_base        0x7ffff7fae740      0x7ffff7fae740
+gs_base        0x0                 0x0
+
+=== [stack_overflow] backtrace (frame #1 should be 0x4242424242424242) ===
+#0  0x00000000004012b2 in handle_input () at src/stack_overflow/vulnerable.c:61
+#1  0x4242424242424242 in ?? ()
+#2  0x00007fffffffe600 in ?? ()
+#3  0x00007ffff7c2a1ca in __libc_start_call_main (main=<error reading variable: Cannot access memory at address 0x41414141414140c9>, argc=<error reading variable: Cannot access memory at address 0x41414141414140c5>, argv=<error reading variable: Cannot access memory at address 0x41414141414140b9>) at ../sysdeps/nptl/libc_start_call_main.h:58
+Backtrace stopped: Cannot access memory at address 0x4141414141414149
+
+=== [stack_overflow] overwritten stack: name (A*64), saved RBP (A*8), saved RIP (B*8) ===
+0x7fffffffe510:	0x4141414141414141	0x4141414141414141
+0x7fffffffe520:	0x4141414141414141	0x4141414141414141
+0x7fffffffe530:	0x4141414141414141	0x4141414141414141
+0x7fffffffe540:	0x4141414141414141	0x4141414141414141
+0x7fffffffe550:	0x4141414141414141	0x4242424242424242
+saved-RIP slot [0x7fffffffe558] = 0x4242424242424242
+=== GDB_EVIDENCE_OK: stack_overflow ===

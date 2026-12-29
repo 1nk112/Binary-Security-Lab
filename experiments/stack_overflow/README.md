@@ -28,7 +28,7 @@
 - `build/stack_overflow/vulnerable`：非 PIE、无 Canary、可执行栈、无 RELRO、FORTIFY 关闭。
 - `build/stack_overflow/fixed`：PIE、Canary、Full RELRO、NX、FORTIFY 开启。
 
-保护选项以根 `Makefile` 和 `tools/elfscope` 的实测输出为准；上面的列表是设计目标。
+保护选项以根 `Makefile` 和实际 ELFScope 输出为准；2026-12-29 的 Linux 实测与 [04-elfscope-security.log](../../reports/evidence/linux/04-elfscope-security.log) 中的矩阵一致（见第 8 节）。
 
 ## 3. 构建与环境
 
@@ -44,6 +44,8 @@ make build/stack_overflow/vulnerable build/stack_overflow/fixed
 # pwntools（推荐用项目虚拟环境；见 requirements.txt）
 python3 -m pip install -r requirements.txt
 ```
+
+2026-12-29 在 WSL2 Ubuntu 24.04.5（GCC 13.3.0）上实际执行 `make clean all`：构建成功；唯一的编译警告是 `vulnerable.c` 中 `read` 向 64 字节的 `name` 写入 256 字节的 `-Wstringop-overflow=` 警告，这是故意漏洞的预期结果（见 [01-build.log](../../reports/evidence/linux/01-build.log)）；`fixed` 构建无警告。
 
 `exploit.py` / `check_fixed.py` 会在导入 pwntools 失败时打印上述安装提示并以非 0 退出。
 
@@ -103,31 +105,33 @@ python3 experiments/stack_overflow/exploit.py --timeout 10
 
 `--offset` 被限制在 `72..240`：小于 72 覆盖不到 saved RIP；`offset + 16 > 256` 会超过目标的 `read()` 长度。脚本不会自动暴力探测偏移，失败时会给出 GDB 复查命令。
 
-### 预期输出（待 Linux 实测验证）
+### 实测输出（2026-12-29；[09-stack-exploit.log](../../reports/evidence/linux/09-stack-exploit.log) 摘录）
 
-> 下面的地址、PID、`id` 用户名是**示例值**；实际运行时这些值每次都可能不同。本文档是在没有可用 Linux 运行环境时写的，**没有在 Linux 上实际执行过**，所以这里只给出按源码与调用约定推断的预期输出，不能当作实测结果。
+> 以下为 2026-12-29 在 WSL2 Ubuntu 24.04.5 上运行 `bash scripts/verify_linux.sh` 时 `09-stack-exploit` 步骤的真实输出（为便于阅读省略了 pwntools 的 `[x]` 调试行；完整日志见链接）。`ret`/`win` 地址来自这次 no-PIE 构建；PID、`uid`/`gid` 等来自这一次运行。其他运行中的 PID 和栈地址会随 ASLR 变化，文件路径前缀也取决于仓库位置；重新运行请以新日志为准。
 
 ```text
 $ python3 experiments/stack_overflow/exploit.py
 [*] target     : build/stack_overflow/vulnerable
 [*] offset     : 72
-[*] ret gadget : 0x40101a
-[*] win()      : 0x4011e6
+[*] ret gadget : 0x40101a  (stack alignment before win())
+[*] win()      : 0x401216
 [*] payload    : 88 bytes = 72 filler + ret + win
-[+] Starting local process '.../build/stack_overflow/vulnerable': pid 12345
+[+] Starting local process '/mnt/d/develop/dsh/PROGRAM/Binary-Security-Lab/build/stack_overflow/vulnerable': pid 229
 [+] WIN: reached win() - spawning local /bin/sh
 [+] reached win() and received its marker; sending the local shell command
 
 === shell output (from the /bin/sh started by win()) ===
+
 PWNED_BY_RET2WIN
-uid=1000(lab) gid=1000(lab) groups=1000(lab)
+uid=1000(yzm) gid=1000(yzm) groups=1000(yzm),4(adm),27(sudo)
 FLAG{stack_overflow_lab_local_only}
 === end of shell output ===
-[+] SUCCESS: ret2win redirected control to win() at 0x4011e6, the local shell ran the command, and the lab flag was verified.
+[+] SUCCESS: ret2win redirected control to win() at 0x401216, the local shell ran the command, and the lab flag was verified.
 [+] FLAG: FLAG{stack_overflow_lab_local_only}
+[*] Process '/mnt/d/develop/dsh/PROGRAM/Binary-Security-Lab/build/stack_overflow/vulnerable' stopped with exit code 0 (pid 229)
 ```
 
-成功判定：stdout 含 `PWNED_BY_RET2WIN` 与 `FLAG{stack_overflow_lab_local_only}`，脚本退出码 0；脚本会把收到的 `win()` 标记行 `[+] WIN: reached win() - spawning local /bin/sh` 原样回显到 stdout（`Hello, <binary payload>!` 那行含 override 地址的原始字节，不回显）。`scripts/verify_linux.sh` 的 `09-stack-exploit` 步骤会检查 `PWNED_BY_RET2WIN` 与 flag。
+成功判定：stdout 含 `PWNED_BY_RET2WIN` 与 `FLAG{stack_overflow_lab_local_only}`，脚本退出码 0；脚本会把收到的 `win()` 标记行 `[+] WIN: reached win() - spawning local /bin/sh` 原样回显到 stdout（`Hello, <binary payload>!` 那行含 override 地址的原始字节，不回显）。2026-12-29 的 `09-stack-exploit` 步骤实际得到上述输出并通过（[09 日志](../../reports/evidence/linux/09-stack-exploit.log)）；`scripts/verify_linux.sh` 检查 `PWNED_BY_RET2WIN` 与 flag。`uid=1000(yzm)`、PID 和完整路径属于这一次运行，其他环境/运行会不同。
 
 ### 失败时如何诊断
 
@@ -152,7 +156,7 @@ gdb -q -batch -x experiments/stack_overflow/gdb/inspect_overflow.gdb \
 python3 experiments/stack_overflow/exploit.py --offset <rbp + 8 - &name>
 ```
 
-注意：当时用 GDB 在 Windows 目标上做过命令语法干跑时，崩溃断在 `ret` 指令本身，GDB 的 `$rip` 指向 `ret` 而不是 `0x4242...`；被覆盖的值在 `bt` 的调用者帧和 saved-RIP 栈槽中。x86-64 上 `ret` 把非规范地址装入 RIP 会产生 #GP，因此故障指令就是 `ret`，GDB 显示 `$rip = ret` 是正常的。因此 `inspect_overflow.gdb` 在进入 `handle_input` 的原始入口时记录 `$rsp` 作为 saved-RIP 槽位，并在崩溃后检查该槽位的值（以及 `bt`），而不是只检查崩溃时的 `$rip`。**这是 x86-64/GDB 的通用行为；在 Linux 上仍需把它记录为实测结果。**
+**实测确认（2026-12-29）**：在 [13-gdb-stack-overflow.log](../../reports/evidence/linux/13-gdb-stack-overflow.log) 中，崩溃时 GDB 显示 `$rip = 0x4012b2`（`handle_input+93` 的 `ret` 指令），而 saved-RIP 栈槽（`0x7fffffffe558`）与 `bt` 的 #1 帧均为 `0x4242424242424242`。x86-64 上 `ret` 把非规范地址装入 RIP 会产生 #GP，所以故障指令就是 `ret`、`$rip` 指向 `ret` 是正常的。因此 `inspect_overflow.gdb` 在进入 `handle_input` 的原始入口时记录 `$rsp` 作为 saved-RIP 槽位，并在崩溃后检查该槽位的值（以及 `bt`），而不是只检查崩溃时的 `$rip`。Windows PE 干跑（补充证据，不是 Linux）也观察到同一现象。
 
 ## 6. `check_fixed.py`：修复版负向验证
 
@@ -173,22 +177,22 @@ python3 experiments/stack_overflow/check_fixed.py --offset 72 --timeout 5
 
 **这个检查的边界（负对照）**：payload 里的 `ret`/`win` 是 `vulnerable` 的非 PIE 地址；`fixed` 是 PIE + Canary + FORTIFY，这些绝对地址并不对应修复版的映射布局。因此 `check_fixed.py` 证明的是“同一份 overflow 输入下，修复版仍走 `fgets` 路径、正常退出、没有获胜输出”，而不是“修复版对所有可能的、针对它自己计算的 payload 都不可利用”的完整证明。修复版真正阻止溢出的是有限的 `fgets` 读入（以及 PIE/Canary/FORTIFY 纵深防御），这由源码、构建 flags 和 ELFScope 的保护输出共同说明。
 
-### 预期输出（待 Linux 实测验证；示例）
+### 实测输出（2026-12-29；[10-stack-fixed-check.log](../../reports/evidence/linux/10-stack-fixed-check.log) 摘录）
 
 ```text
 $ python3 experiments/stack_overflow/check_fixed.py
 [*] fixed-target negative control
 [*] fixed target : build/stack_overflow/fixed
-[*] payload      : 88 bytes, same bytes as exploit.py (offset=72, ret=0x40101a, win=0x4011e6) + '\n'
+[*] payload      : 88 bytes, same bytes as exploit.py (offset=72, ret=0x40101a, win=0x401216) + '\n'
 [*] timeout      : 5.0s
 [*] fixed target reported name length = 63 bytes (the 72-byte filler was truncated by fgets).
 [*] target output:
-Enter your name: Hello, AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA (name length: 63 bytes)
+Enter your name: Hello, AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA! (name length: 63 bytes)
 [*] exit code: 0
 [+] PASS: the fixed target exited normally and did not execute the overflow or spawn a shell.
 ```
 
-`scripts/verify_linux.sh` 的 `10-stack-fixed-check` 步骤会确认日志中不含 `PWNED_BY_RET2WIN`。
+2026-12-29 的 `10-stack-fixed-check` 步骤实际得到上述结果并通过（退出码 0，目标退出码 0，`name length = 63 bytes`）；日志中不含 `PWNED_BY_RET2WIN` 或 flag。[10 日志](../../reports/evidence/linux/10-stack-fixed-check.log)
 
 ## 7. GDB 证据
 
@@ -214,34 +218,39 @@ gdb -q -batch -x experiments/stack_overflow/gdb/inspect_frame.gdb \
 
 - 输入：`overflow_input.bin` = `A*72 + B*8`。
 - 过程：反汇编 `handle_input`；`break *handle_input`（原始入口）后 `run < .../overflow_input.bin`；记录 `$rsp` 为 saved-RIP 槽位；`continue` 到崩溃；打印寄存器、`bt`、被覆盖栈。
-- 预期观察（待 Linux 验证）：
-  - 崩溃信号为 `SIGSEGV`；
-  - `bt` 的调用者帧显示 `0x4242424242424242`；
-  - `saved-RIP slot [...] = 0x4242424242424242`；
-  - 栈上有 64 字节 `A`、8 字节 `A` 的 saved RBP、8 字节 `B` 的 saved RIP；
+- 实测观察（2026-12-29；[13-gdb-stack-overflow.log](../../reports/evidence/linux/13-gdb-stack-overflow.log)）：
+  - 崩溃信号为 `SIGSEGV`，`$rip = 0x4012b2`（`handle_input+93` 的 `ret` 指令）；
+  - `bt` 的 #1 帧为 `0x4242424242424242`；
+  - `saved-RIP slot [0x7fffffffe558] = 0x4242424242424242`；
+  - 栈上有 64 字节 `A`、8 字节 `A` 的 saved RBP、8 字节 `B` 的 saved RIP（`0x7fffffffe510` 起 0x40 字节 `A`，随后 8 字节 `A`，再是 8 字节 `B`）；
   - 最后输出 sentinel：`=== GDB_EVIDENCE_OK: stack_overflow ===`。
-- 如果 saved-RIP 槽位不是 `0x4242424242424242`，脚本打印 `=== GDB_EVIDENCE_FAIL: ... ===` 并以非 0 退出（`quit 1`）。这通常意味着 offset 约定变了，需要同步更新 `overflow_input.bin`、exploit 默认值和 README。
+- 如果 saved-RIP 槽位不是 `0x4242424242424242`，脚本打印 `=== GDB_EVIDENCE_FAIL: ... ===` 并以非 0 退出（`quit 1`）。这通常意味着 offset 约定变了，需要同步更新 `overflow_input.bin`、exploit 默认值和 README。`13` 步骤本次 PASS；栈槽地址 `0x7fffffffe558` 来自这一次运行，ASLR 会使其他运行不同。
 
 ### 7.2 `inspect_frame.gdb`
 
 - 输入：`safe_input.txt` = `Alice\n`。
 - 过程：`break handle_input` 后运行；再 `break printf` 并 `continue`；`bt` 后 `up` 回到 `handle_input` 帧；打印 `rbp`、`&name`、`rbp - &name`、`rbp + 8 - &name`、`x/12gx $rbp-0x40`、`x/16bx &name`、`x/s &name`。
-- 预期观察（待 Linux 验证）：
+- 实测观察（2026-12-29；[14-gdb-stack-frame.log](../../reports/evidence/linux/14-gdb-stack-frame.log)）：
+  - 停在 `handle_input` 的 `printf` 调用（`__printf (format=0x40205b "Hello, %s!\n")`）后，`up` 回到 `handle_input` 帧；
+  - `rbp = 0x7fffffffe550`，`&name = 0x7fffffffe510`；
   - `rbp - &name == 0x40`；
   - `rbp + 8 - &name == 0x48`（十进制 72，即 saved RIP 偏移）；
-  - 栈内容从 `name` 到 saved RBP、saved RIP 连续可见；
+  - 栈内容从 `name` 到 saved RBP、saved RIP 连续可见；本次 `x/s &name` 输出 `"Alice\n"`；
   - 最后输出 sentinel：`=== GDB_EVIDENCE_OK: stack_frame ===`。
-- 脚本仅在 `rbp - &name == 0x40` 时打印 sentinel，否则 `quit 1`。
+- 脚本仅在 `rbp - &name == 0x40` 时打印 sentinel，否则 `quit 1`。`14` 步骤本次 PASS；上述栈地址来自这一次运行，ASLR 会使其他运行不同。
 
-`x/s &name` 可能打印 `Alice` 后跟着未初始化栈字节，这是无 NUL 结尾的 `read()` 输入的正常现象，不代表脚本出错。
+`x/s &name` 在其他输入/运行中可能打印 `Alice` 后跟着未初始化栈字节，这是无 NUL 结尾的 `read()` 输入的正常现象，不代表脚本出错；本次日志中 `"Alice\n"` 后恰好遇到 NUL，因此只显示到换行。
 
-## 8. 当前验证状态（诚实记录）
+## 8. 验证状态（诚实记录）
 
-- **已做（仅 Windows 目标）**：在 Windows 开发机上用 TDM-GCC 9.2.0 对 `src/stack_overflow/vulnerable.c`、`src/stack_overflow/fixed.c` 等 C 文件按根 `Makefile` 的等价 flags 执行 `-fsyntax-only`，退出码均为 0；这只证明语法/警告层面在该编译器上无问题，**不是 Linux 目标编译，更不是行为验证**。
-- **已做（仅 Windows 目标，烟雾测试）**：用 TDM-GCC 9.2.0 把 `src/stack_overflow/vulnerable.c` 编译成 Windows PE 烟雾目标（`gcc -O0 -g -fno-omit-frame-pointer -fno-stack-protector -fno-pie src/stack_overflow/vulnerable.c -o %TEMP%\bsl_stack_vuln_win.exe`，退出码 0），再用 Windows GDB 8.3.1 原样运行 `inspect_overflow.gdb` 与 `inspect_frame.gdb`。两个脚本都到达了预期的崩溃/栈帧位置，分别输出 `GDB_EVIDENCE_OK: stack_overflow` / `GDB_EVIDENCE_OK: stack_frame`，GDB 退出码 0。另用一个临时 GDB 脚本（`quit 1`）确认 GDB 的退出码为 1；**没有**单独触发这两个脚本的 FAIL 分支（即没有用错误输入验证它们的 `GDB_EVIDENCE_FAIL` 路径）。这些只是 Windows PE 上的命令/断点烟雾测试，不是 Linux 结果。
-- **待 Linux 实测**：`make clean all` 的编译/链接与保护选项、exploit 是否收到 marker / 运行 shell / 读到 flag、check_fixed 的退出码/超时行为、两个 GDB 脚本的 Linux sentinel、`readelf`/ELFScope 的保护检查。请运行 `bash scripts/verify_linux.sh` 并查看 `reports/evidence/linux/`。
-- **Lead 汇总的 Windows 证据**：C 语法检查见 `reports/evidence/windows-c-syntax-check.txt`，GDB PE 干跑见 `reports/evidence/windows-gdb-pe-dryrun.txt`；这两个文件都明确标注自己不是 Linux 验证，本文档第 8 节的保守表述与之保持一致。
-- 截至编写时，**未在 Linux 上执行过本实验，也未生成 Linux 证据**。请勿把上面的“预期输出”当作实测输出引用。
+- **Linux 实测（2026-12-29，WSL2 Ubuntu 24.04.5）**：实际运行 `bash scripts/verify_linux.sh`，结果为 **`RESULT: PASS (26 checks passed, 0 failed)`**；[summary.txt](../../reports/evidence/linux/summary.txt) 记录 `passed: 26`、`failed: 0`。环境为 Ubuntu 24.04.5 LTS、内核 6.18.58.1-microsoft-standard-WSL2、GCC 13.3.0、glibc 2.39、GDB 15.1（加载 pwndbg）、pwntools 4.15.1、ASLR=2（[00-environment.log](../../reports/evidence/linux/00-environment.log)）。与本实验相关的实测：
+  - `make clean all` 成功；`vulnerable.c` 中 `read` 溢出到 64 字节 `name` 的 `-Wstringop-overflow=` 警告是预期/设计行为，`fixed` 无警告（[01-build.log](../../reports/evidence/linux/01-build.log)）。ELFScope 保护矩阵与设计一致：vulnerable = PIE disabled / NX disabled / Canary disabled / RELRO none / FORTIFY disabled / stripped no；fixed = enabled / enabled / enabled / full / enabled / no（[04-elfscope-security.log](../../reports/evidence/linux/04-elfscope-security.log)）。
+  - 栈 exploit：offset 72、ret `0x40101a`、win `0x401216`、payload 88 字节；输出 WIN marker、`PWNED_BY_RET2WIN`、`uid=1000(yzm)`、`FLAG{stack_overflow_lab_local_only}`，目标退出码 0、exploit 脚本退出码 0（[09-stack-exploit.log](../../reports/evidence/linux/09-stack-exploit.log)）。
+  - 修复版负向检查：同一 payload 下 `name length = 63 bytes`（`fgets` 截断），无 marker/PWNED/flag，目标退出码 0、脚本 PASS（[10-stack-fixed-check.log](../../reports/evidence/linux/10-stack-fixed-check.log)）。负向检查的边界见第 6 节：它只证明这份给定 payload 未成功，不是对所有可能 payload 的完整证明。
+  - GDB：`inspect_overflow.gdb` 与 `inspect_frame.gdb` 的 sentinel 均 PASS；崩溃时 `$rip = 0x4012b2`（`ret`），saved-RIP 槽与 `bt` #1 为 `0x4242424242424242`；`rbp - &name = 0x40`、`rbp + 8 - &name = 0x48`（[13-gdb-stack-overflow.log](../../reports/evidence/linux/13-gdb-stack-overflow.log)、[14-gdb-stack-frame.log](../../reports/evidence/linux/14-gdb-stack-frame.log)）。
+  - 以上地址/PID/`uid` 是这一次运行的观测；ASLR 会让 PID、栈地址等变化，`ret`/`win` 地址由这次 no-PIE 构建决定。重跑请以新日志为准。
+- **补充（非 Linux）：Windows PE 干跑与 C 语法检查**：在 Windows 开发机上用 TDM-GCC 9.2.0 对 C 文件按等价 flags 做 `-fsyntax-only`（退出码 0；证据 [windows-c-syntax-check.txt](../../reports/evidence/windows-c-syntax-check.txt)），并编译 Windows PE 烟雾目标后运行两个 GDB 脚本，均输出 OK sentinel（退出码 0）；另用临时 `quit 1` 脚本确认 GDB 失败退出码为 1，但没有单独触发两个脚本的 FAIL 分支。这些只是 Windows PE 上的语法/命令/断点烟雾测试，**不是 Linux ELF 或 ABI 验证**，不能替代上面的 Linux 结果；汇总见 [windows-gdb-pe-dryrun.txt](../../reports/evidence/windows-gdb-pe-dryrun.txt)。
+- **剩余边界**：Windows PE 干跑只覆盖 GDB 命令与控制流；`check_fixed.py` 是给定 payload 的负向检查；GDB 脚本的 FAIL 分支没有被专门触发测试；`ret` 对齐的解释依赖 x86-64 SysV ABI。Linux 实测以本次 26 项 PASS 的日志为准；重新运行可能因 ASLR、编译器或环境不同而需要重新核对。
 
 ## 9. 故障排查
 
@@ -257,11 +266,11 @@ gdb -q -batch -x experiments/stack_overflow/gdb/inspect_frame.gdb \
 
 ## 10. 与 `scripts/verify_linux.sh` 的对应关系
 
-| verify 步骤 | 本目录内容 |
-| --- | --- |
-| `09-stack-exploit` | `exploit.py`，检查 `PWNED_BY_RET2WIN` 与 flag |
-| `10-stack-fixed-check` | `check_fixed.py`，检查日志不含 `PWNED_BY_RET2WIN` |
-| `13-gdb-stack-overflow` | `gdb/inspect_overflow.gdb` + sentinel `GDB_EVIDENCE_OK: stack_overflow` |
-| `14-gdb-stack-frame` | `gdb/inspect_frame.gdb` + sentinel `GDB_EVIDENCE_OK: stack_frame` |
+| verify 步骤 | 证据 | 结果 |
+| --- | --- | --- |
+| `09-stack-exploit` | [09-stack-exploit.log](../../reports/evidence/linux/09-stack-exploit.log) | PASS：`PWNED_BY_RET2WIN`、`uid=1000(yzm)`、flag、目标退出码 0 |
+| `10-stack-fixed-check` | [10-stack-fixed-check.log](../../reports/evidence/linux/10-stack-fixed-check.log) | PASS：目标退出码 0，`name length = 63 bytes`，日志不含 `PWNED_BY_RET2WIN` |
+| `13-gdb-stack-overflow` | [13-gdb-stack-overflow.log](../../reports/evidence/linux/13-gdb-stack-overflow.log) | PASS：sentinel `GDB_EVIDENCE_OK: stack_overflow` |
+| `14-gdb-stack-frame` | [14-gdb-stack-frame.log](../../reports/evidence/linux/14-gdb-stack-frame.log) | PASS：sentinel `GDB_EVIDENCE_OK: stack_frame` |
 
-在 Linux 上得到实测结果后，请把对应日志/输出路径补进实验报告，并删除或更新“待 Linux 实测”的标注；不要直接引用本文档的示例地址。
+以上结果来自 2026-12-29 的 Linux 实测，汇总见 [summary.txt](../../reports/evidence/linux/summary.txt)（`passed: 26`、`failed: 0`）。本文档中的地址只代表这一次运行；重跑后请以新日志核对并更新相关数值，不要把示例或历史地址当成固定常量。

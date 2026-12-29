@@ -2,7 +2,7 @@
 
 > **本周研究问题**：一个 C 程序运行起来之后，代码、只读数据、已初始化/未初始化全局变量、堆和栈分别位于哪里？哪些地址会随 ASLR 变化，哪些不会？
 >
-> **验证状态**：本周需要真实运行 `build/memory_layout/layout_demo` 并查看 `readelf`/`nm`/GDB 输出，**目前尚未在 Linux 上执行（WSL 暂不可用）**。下文对地址区间、变化趋势和输出形态的描述均属“预期/待 Linux 验证”。
+> **验证状态（2026-12-29 更新）**：`build/memory_layout/layout_demo` 已在 WSL2 Ubuntu 24.04.5 上实际运行一次，真实输出见 [`reports/evidence/linux/08-memory-layout.log`](../reports/evidence/linux/08-memory-layout.log)；`ASLR=2` 见 `00-environment.log`。**`verify_linux.sh` 只运行 `layout_demo` 一次**；连续多次运行观察 heap/stack 随 ASLR 变化需要手动另做，下文会明确区分“单次实测”与“待手动验证”。`readelf`/`nm`/`objdump` 输出未单独留档，相关命令可重跑核对。
 
 ## 1. 从 ELF 文件到进程
 
@@ -78,16 +78,16 @@
 - **`-O0 -fno-omit-frame-pointer`**：保留清晰的栈帧和调试信息；
 - 它**不是**漏洞目标，只是观察地址空间的教学程序。
 
-源码中打印的 6 个地址和 5 个值（这些输出标签来自 `layout_demo.c`，**不是运行记录**）：
+`08-memory-layout.log` 中的实际输出（**单次运行示例**；heap/stack 地址随 ASLR 变化，不能当作固定值）：
 
 ```text
 === memory layout demo (no PIE, no stack protector) ===
-code      (main)          <text address>
-rodata    (g_rodata)      <read-only data address>
-data      (g_data)        <initialized global address>
-bss       (g_bss)         <zero-initialized global address>
-heap      (malloc)        <heap address>
-stack     (&stack_var)    <stack address>
+code      (main)         0x401216
+rodata    (g_rodata)     0x402008
+data      (g_data)       0x403550
+bss       (g_bss)        0x403568
+heap      (malloc)       0x2c7192a0
+stack     (&stack_var)   0x7ffda1e14484
 
 g_data    = 0x1122334455667788
 g_bss     = 0xfeedface
@@ -96,17 +96,16 @@ stack_var = 0x5a5a
 heap      = "heap buffer"
 ```
 
-地址具体是多少、每次运行如何变化，**待 Linux 验证**。预期：
+这次运行实际观察到：
 
-- `code`、`rodata`、`data`、`bss` 大致按“低 → 高”排列，落在非 PIE 映射区内（常见 `0x400000` 附近）；多个相邻的节可能被合并到同一个 `PT_LOAD` 段；
-- `heap` 高于全局变量区；
-- `stack` 在最高处（`0x7fff...` 附近）；
-- 连续运行多次时，`code`/`rodata`/`data`/`bss` 地址（非 PIE）应基本不变；`heap`、`stack` 应随 ASLR 变化；
-- 这些“应该”都要用真实输出核实后写入报告。
+- `code`、`rodata`、`data`、`bss` 按低 → 高排列（`0x401216` < `0x402008` < `0x403550` < `0x403568`），都落在非 PIE 映射区 `0x400000` 附近；相邻的节可能被合并到同一个 `PT_LOAD` 段；
+- `heap`（`0x2c7192a0`）高于全局变量区；
+- `stack`（`0x7ffda1e14484`）在最高处；
+- 环境检查记录 `ASLR=2`（`00-environment.log`）。**本轮只运行了一次**，因此“连续多次运行时非 PIE 地址保持稳定、heap/stack 随 ASLR 变化”仍是待手动复现的观察项，不能把单次地址写成固定规律。
 
 ## 4. 动手：静态确认变量所属的节
 
-在 Linux 上先构建（待执行）：
+Linux 构建已完成（`01-build.log`）；以下命令可重跑核对，其中 `readelf`/`nm` 输出未在本轮证据中单独留档：
 
 ```bash
 make all
@@ -115,12 +114,12 @@ readelf -sW build/memory_layout/layout_demo | grep -E 'main|g_data|g_bss|g_rodat
 readelf -SW build/memory_layout/layout_demo | grep -E '\.text|\.rodata|\.data|\.bss'
 ```
 
-**预期（待 Linux 验证）**：
+**单次实测与设计核对**：
 
-- `main` 位于 `.text`（类型 `FUNC`）；
-- `g_data` 位于 `.data`，`g_bss` 位于 `.bss`，`g_rodata` 位于 `.rodata`（或只读数据节），类型均为 `OBJECT`；
-- `nm` 给出的地址与 `readelf -sW` 的 `st_value` 一致；
-- `g_data` 的初始值可以在 `.data` 的文件内容中看到（`0x1122334455667788` 按小端存放为 `88 77 66 55 44 33 22 11`）；`g_bss` 在文件里不占实际数据（`NOBITS`）。
+- `08` 日志显示 `main` 的地址为 `0x401216`（据源码与链接布局在 `.text`；符号类型 `FUNC` 的 `readelf` 输出未留档）；
+- `g_data` 的实际地址为 `0x403550`（`.data`），`g_bss` 为 `0x403568`（`.bss`），`g_rodata` 为 `0x402008`（`.rodata`）；这是运行输出的地址，节归属由源码/ELF 结构支持；
+- `nm` 与 `readelf -sW` 均未在证据中留档；“两者地址一致”需重跑确认；
+- `g_data` 的初始值 `0x1122334455667788` 在 `.data` 中按小端存放为 `88 77 66 55 44 33 22 11`，`g_bss` 在文件里不占实际数据（`NOBITS`）——这一层静态文件检查也需重跑 `objdump`/`readelf` 确认，本轮构建日志只证明编译成功。
 
 > 注意：`static` 变量在 `.symtab` 中通常仍可见（编译带 `-g` 且未 strip），只是绑定为 `LOCAL`。若链接器做了优化，个别 `static` 变量名可能被裁剪或合并；以实际 `nm`/`readelf` 输出为准。
 
@@ -132,7 +131,12 @@ readelf -SW build/memory_layout/layout_demo | grep -E '\.text|\.rodata|\.data|\.
 ./build/memory_layout/layout_demo
 ```
 
-**预期（待 Linux 验证）**：连续三次运行，`stack` 与 `heap` 的地址不同；`code` 等非 PIE 地址保持稳定。若机器上 ASLR 被关闭（`cat /proc/sys/kernel/randomize_va_space` 为 0），则所有地址都可能稳定——这本身也是需要记录的环境信息。
+**单次实测（2026-12-29，`08` 日志）**：一次运行得到 `code`/`rodata`/`data`/`bss` = `0x401216`/`0x402008`/`0x403550`/`0x403568`，`heap` = `0x2c7192a0`，`stack` = `0x7ffda1e14484`。环境检查记录 `ASLR=2`。**连续三次运行没有在 `verify_linux.sh` 中执行**；要验证 `stack`/`heap` 是否变化、非 PIE 地址是否稳定，需要手动重复运行并在 `research-log.md` 记录；若手工环境中 ASLR 为 0，则所有地址都可能稳定，这同样是应记录的环境信息。
+
+```bash
+# 手动做多次 ASLR 观察（本轮 verify 未执行）
+for i in 1 2 3; do ./build/memory_layout/layout_demo; done
+```
 
 查看当前 ASLR 设置：
 
@@ -142,7 +146,7 @@ cat /proc/sys/kernel/randomize_va_space
 
 常见取值：0 = 关闭，1 = 部分随机化（共享库/栈等），2 = 完全随机化。Ubuntu 默认通常是 2，但**以本机实际值为准**；`scripts/env_check.sh` 会把这个值记录到 `reports/evidence/day01-environment.txt`。
 
-观察进程映射的其他方式（可选，待 Linux 验证）：
+观察进程映射的其他方式（可选；本轮证据未采集，可手动执行）：
 
 ```bash
 # 在 GDB 中停在 main，然后查看进程映射
@@ -176,7 +180,7 @@ pwntools 的 `p64(0x401234)` 就生成这 8 个字节。第 5 周构造返回地
 objdump -s -j .data build/memory_layout/layout_demo | head
 ```
 
-预期（待 Linux 验证）在 `.data` 的内容中看到 `88 77 66 55 44 33 22 11` 字节序列。这也直观说明了“内存里的字节顺序”和“你写代码时的数值顺序”不同。
+**手动核对（本轮证据未包含该 `objdump` 输出）**：重跑命令时应在 `.data` 的内容中看到 `88 77 66 55 44 33 22 11` 字节序列；`08` 日志已确认程序实际打印 `g_data = 0x1122334455667788`。这也直观说明了“内存里的字节顺序”和“你写代码时的数值顺序”不同。
 
 ## 7. 这些区域与后面漏洞的关系
 
@@ -231,16 +235,16 @@ objdump -s -j .data build/memory_layout/layout_demo | head
 | 产出 | 位置 | 状态 |
 |---|---|---|
 | 内存布局演示源码 | `src/memory_layout/layout_demo.c` | 已就绪 |
-| 演示说明 | `experiments/memory_layout/README.md` | 已落盘并核对（示例输出标为待 Linux 实测）；待 Linux 运行 |
-| 运行观察 | 本笔记第 3–5 节命令 | **待 Linux 验证** |
-| ASLR 与映射信息 | `reports/evidence/day01-environment.txt`、`reports/evidence/linux/08-memory-layout.log` | 待 Linux 生成 |
+| 演示说明 | `experiments/memory_layout/README.md` | 已落盘并核对；其中的地址为 illustrative example，真实单次输出见 `08` 日志 |
+| 运行观察 | 本笔记第 3–5 节命令 | Linux 单次运行已实测（`08` 日志）；连续多次观察需手动 |
+| ASLR 与映射信息 | `reports/evidence/day01-environment.txt`、`reports/evidence/linux/08-memory-layout.log` | 已生成：`ASLR=2`；`layout_demo` 单次地址见 `08` |
 
 `research-log.md` 记录建议：
 
-- 运行环境：WSL/发行版、内核、GCC、ASLR 值；
-- 三次运行中 6 个地址的**相对顺序**与变化情况（堆/栈是否随机、非 PIE 地址是否稳定）；
-- 用 `readelf`/`nm` 确认的 `g_data`/`g_bss`/`g_rodata` 所属节；
-- 与预期不一致的地方及解释（例如编译器把某个 `static` 变量优化掉、堆与库的地址区间重叠等）。
+- 运行环境：WSL/发行版、内核（6.18.58.1-microsoft-standard-WSL2）、GCC 13.3.0、glibc 2.39、`ASLR=2`；
+- 单次运行中 6 个地址的相对顺序：code < rodata < data < bss < heap < stack；多次运行对照仍待手动完成；
+- `readelf`/`nm` 对 `g_data`/`g_bss`/`g_rodata` 所属节的静态确认未单独留档，可手动补齐；
+- 与设计不一致的地方及解释（截至当前无；若手动运行时发现 `static` 变量被优化、堆与库区间等情况以实际输出为准）。
 
 ## 10. 安全边界
 
@@ -250,6 +254,6 @@ objdump -s -j .data build/memory_layout/layout_demo | head
 
 ## 11. 下一步
 
-1. 在 WSL 中执行 `make all` 和 `./build/memory_layout/layout_demo`，把结果记入研究日志。
+1. `make clean all` 与一次 `layout_demo` 已在 Linux 上完成（`01`/`08` 日志）；如需观察 ASLR，在 WSL 中手动多次运行并把地址记入研究日志（当前只有一次运行）。
 2. 进入第 3 周：[`week03-stack-overflow.md`](week03-stack-overflow.md)，看“向高地址写”为什么能改写返回地址。
 3. 阅读 [`reading-list.md`](reading-list.md) 中 CS:APP 第 3 章（机器级表示）与第 9 章（虚拟内存）的对应小节。

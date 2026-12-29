@@ -2,7 +2,7 @@
 
 > **本周研究问题**：为什么一个看似正常的 C 程序，会因为输入数据过长而破坏自己的栈内存，并最终改变函数的返回地址？
 >
-> **验证状态**：本周的 C 源码、Exploit 与 GDB 脚本已就绪；编译、运行、崩溃观察与偏移确认都**尚未在 Linux 上执行（WSL 暂不可用）**。下文中的“偏移 72”“SIGSEGV”“saved-RIP 槽被写为 `0x4242424242424242`，`ret` 在试图加载它时崩溃”等均为**设计值/预期观察**；其中 Windows GDB 8.3.1 在 MinGW PE 目标上的干跑已确认 saved-RIP 槽值，但 Linux 目标仍须实测确认。
+> **验证状态（2026-12-29 更新）**：编译、崩溃观察、偏移与栈帧确认已在 Linux 上实际完成。`01-build.log` 记录构建成功及预期的 `read` 溢出编译警告；`13-gdb-stack-overflow.log` 记录 `overflow_input.bin` 触发的 `SIGSEGV`、saved-RIP 槽 `0x4242424242424242` 与 `$rip` 停在 `ret`（`0x4012b2`）；`14-gdb-stack-frame.log` 记录 `rbp-&name=0x40`、`rbp+8-&name=0x48`。下文中的偏移 72、崩溃语义与栈布局均以这些日志为准；Windows PE GDB 干跑仅作补充。
 
 ## 1. 从 C 代码到栈帧
 
@@ -32,7 +32,7 @@ int main(void) {
 调用 `handle_input()` 时，发生时序如下（x86-64，编译选项 `-O0 -fno-omit-frame-pointer`）：
 
 1. `main` 调用 `call handle_input`，CPU 把返回地址（`main` 中下一条指令的地址）压入栈，`rsp` 减 8。
-2. `handle_input` 的序言（prologue）通常为 `push rbp; mov rbp, rsp; sub rsp, 0x50`：保存调用者的 `rbp`，建立自己的栈帧，为 `name[64]` 及对齐留出空间。
+2. `handle_input` 的序言（prologue）在本目标中实际是 `push rbp; mov rbp, rsp; sub rsp, 0x40`（`13` 日志反汇编；`0x401259`–`0x40125d`）：保存调用者的 `rbp`，建立自己的栈帧，为 `name[64]` 留出空间。
 3. 执行 `read`，把用户输入写入 `name` 起始的位置。
 4. 函数结束时的尾声（epilogue）通常为 `leave; ret`：`leave` 等价于 `mov rsp, rbp; pop rbp`，恢复栈和调用者的 `rbp`；`ret` 从栈顶弹出返回地址到 `rip`。
 
@@ -79,7 +79,7 @@ saved rip -> rbp+0x08   （name + 72 = 0x48）
 
 所以在 0-based 偏移下，**saved RIP 的偏移是 72 字节**（第 73 个字节是 saved RIP 的第一个字节）。`experiments/stack_overflow/exploit.py` 默认使用这个值，并允许用 `--offset` 覆盖，以应对编译器差异。
 
-> “72”是源码/编译选项的设计值，不是从 Linux 上实测得到的：`experiments/stack_overflow/gdb/inspect_frame.gdb` 需要在真实环境中断言 `rbp+8 - &name == 72` 后，才能把“预期”改为“已验证”。若 GCC 版本或编译选项不同，偏移可能变化。
+> “72”（`0x48`）已由 Linux 实测确认：`14-gdb-stack-frame.log` 给出 `$3 = 0x40`（`rbp - &name`）、`$4 = 0x48`（`rbp + 8 - &name`）；`13` 日志也记录 name slot 到 saved-RIP slot 的距离为 72。若 GCC 版本或编译选项不同，偏移可能变化，届时用 `--offset` 和 GDB 重新确认。
 
 ## 3. 缓冲区为什么会溢出
 
@@ -100,12 +100,14 @@ saved rip -> rbp+0x08   （name + 72 = 0x48）
 AAAA...A（72 个）BBBBBBBB（8 个）
 ```
 
-预期效果（待 Linux 验证）：
+实测结果（[`13-gdb-stack-overflow.log`](../reports/evidence/linux/13-gdb-stack-overflow.log)，2026-12-29）：
 
 1. `name[0..63]` 被 `A` 填满；
-2. saved RBP 被 `A` 覆盖为 `0x4141414141414141`；
-3. saved RIP 被 `B` 覆盖为 `0x4242424242424242`；
-4. `handle_input` 执行 `ret` 时，试图把 saved-RIP 槽中的 `0x4242424242424242` 装入 `rip`；该地址是非规范地址，触发异常（Linux 上预期为 `SIGSEGV`），GDB 通常停在 `ret` 指令本身，而不会让 `$rip` 真的等于 `0x4242...`。
+2. saved RBP 被 `A` 覆盖为 `0x4141414141414141`（崩溃时 `$rbp = 0x4141414141414141`）；
+3. saved RIP 槽（该次运行 `0x7fffffffe558`）被 `B` 覆盖为 `0x4242424242424242`；
+4. 进程收到 `SIGSEGV`，GDB 停在 `handle_input` 的 `ret` 指令（`$rip = 0x4012b2`，源码行 61），而不是让 `$rip` 等于 `0x4242...`。backtrace 的 `#1` 为 `0x4242424242424242 in ?? ()`，随后回溯因无法访问 `0x4141414141414149` 而停止；这与“ret 试图加载非规范地址”的预期一致。
+
+以上地址是当次运行示例；栈地址随 ASLR 变化，不应写死。
 
 要在 GDB 中确认，至少观察：
 
@@ -115,7 +117,7 @@ AAAA...A（72 个）BBBBBBBB（8 个）
 (gdb) bt
 ```
 
-预期 `$rip` 停在 `handle_input` 的 `ret` 指令处，而 `ret` 要弹出的 saved-RIP 槽（`x/gx $rsp`，或崩溃前的 `name + 72`）为 `0x4242424242424242`；`bt` 可能无法完整回溯。GDB 脚本 `experiments/stack_overflow/gdb/inspect_overflow.gdb` 会自动化这一过程：在 `handle_input` 原始入口记下 `[$rsp]` 为 saved-RIP 槽，崩溃后检查该槽的值。其完成标记是 `GDB_EVIDENCE_OK: stack_overflow`（完整输出行可带 `===` 装饰，`scripts/verify_linux.sh` 按前缀 grep 匹配）。Windows GDB 8.3.1 在 MinGW PE 目标上的干跑已确认该槽为 `0x4242...`、`$rip` 停在 `retq`；**Linux 目标的脚本输出仍待生成**。
+Linux 实测正是如此：`13` 日志中 `$rip = 0x4012b2 <handle_input+93>`（`ret` 指令），saved-RIP 槽 `[0x7fffffffe558] = 0x4242424242424242`，backtrace 的 `#1` 为 `0x4242424242424242`，更上层回溯不完整。GDB 脚本 `experiments/stack_overflow/gdb/inspect_overflow.gdb` 自动化了这一过程：在 `handle_input` 原始入口记下 `[$rsp]` 为 saved-RIP 槽，崩溃后检查该槽的值；Linux 日志末尾为 `=== GDB_EVIDENCE_OK: stack_overflow ===`，`scripts/verify_linux.sh` 按前缀 grep 匹配。Windows PE 干跑（`windows-gdb-pe-dryrun.txt`）也观察到 `$rip` 停在 `retq`、saved-RIP 槽为 `0x4242...`，但它是补充性非 Linux 证据。
 
 ### 一个容易忽略的细节：没有 NUL 终止
 
@@ -171,44 +173,42 @@ name[strcspn(name, "\n")] = '\0';
 
 > 注意两个版本的行为差异：`vulnerable` 的 `read` 不删除换行，所以用 `echo Alice |` 喂入时输出会变成 `Hello, Alice` 后面换行再 `!`；`fixed` 会删除换行，并多输出长度。比较时不要把这当作漏洞行为差异，它只是输入处理方式不同。
 
-## 7. 动手实验（待 Linux 执行）
+## 7. 动手实验（Linux 已实测；以下为复现命令）
 
-先编译：
+编译已由 `verify_linux.sh` 实际执行（`01-build.log`）；如需手动重建：
 
 ```bash
 cd /mnt/d/develop/dsh/PROGRAM/Binary-Security-Lab
-make all
+make clean all
 ```
 
-正常输入对照：
+正常输入对照（本轮 `verify_linux.sh` 没有保存 `Alice` 的普通输入运行记录；下面是手动复现命令和按代码推导的预期，需以你重跑的输出为准）：
 
 ```bash
 printf 'Alice' | ./build/stack_overflow/vulnerable
 printf 'Alice' | ./build/stack_overflow/fixed
 ```
 
-预期（待 Linux 验证）：
+手动核对：`fixed` 应输出 `Enter your name: Hello, Alice! (name length: 5 bytes)`（`strlen("Alice") == 5`）；`vulnerable` 用 `read` 且不追加 NUL，`Hello, %s!` 的输出来自栈上 `name` 后续字节，可能不干净，不能只凭设计断言其准确文本。本轮证据日志实际保存的是溢出 payload 的运行结果（见下），普通 `Alice` 运行的原始输出未留档。
 
-- `vulnerable`：`Enter your name: Hello, Alice!`；
-- `fixed`：`Enter your name: Hello, Alice! (name length: 5 bytes)`（`strlen("Alice") == 5`）。
-
-最小崩溃输入（仅本地；可能会在 shell 中看到 `Segmentation fault`）：
+最小崩溃输入（仅本地；GDB 步骤实际使用了同一个 80 字节输入 `overflow_input.bin`）：
 
 ```bash
 python3 -c 'import sys; sys.stdout.buffer.write(b"A"*72 + b"B"*8)' | ./build/stack_overflow/vulnerable
 ```
 
-预期（待 Linux 验证）：进程因非法指令地址崩溃（`SIGSEGV`）。注意：这只是一次本地崩溃，不是 shell；真正的控制流劫持要到第 5 周把 `B` 换成有效地址。
+实测（`13` 日志）：进程收到 `SIGSEGV`，`$rip` 停在 `ret`（`0x4012b2`），saved-RIP 槽为 `0x4242...`；GDB 在溢出后仍打印了 `Hello, A...B...!`（因为 `printf` 发生在 `ret` 之前）。注意：这只是一次本地崩溃，不是 shell；真正的控制流劫持要到第 5 周把 `B` 换成有效地址。直接 shell 管道运行的原始输出未单独留档，但 GDB 运行的输入字节相同。
 
-同一输入发给修复版：
+第 5 周的 Exploit payload（88 字节）发给修复版（`10` 日志由 `check_fixed.py` 实际执行）：
 
 ```bash
-python3 -c 'import sys; sys.stdout.buffer.write(b"A"*72 + b"B"*8)' | ./build/stack_overflow/fixed
+# 手动复现；check_fixed.py 会额外检查退出码与输出中无 WIN/flag
+python3 -c 'import sys, struct; sys.stdout.buffer.write(b"A"*72 + struct.pack("<Q",0x40101a) + struct.pack("<Q",0x401216) + b"\n")' | ./build/stack_overflow/fixed
 ```
 
-预期（待 Linux 验证）：修复版只读到 63 个 `A` 并 NUL 终止，输出 `Hello, AAAA... (name length: 63 bytes)`，进程正常退出；多出来的字节留在 stdin 中，不会覆盖栈。
+实测（`10` 日志）：`check_fixed.py` 发送 88 字节 exploit payload（`A*72 + ret 0x40101a + win 0x401216`）再加换行，修复版输出 `Hello, A...! (name length: 63 bytes)`，exit code 0，无 WIN/flag；说明 `fgets` 截断了 72 字节 filler，多出的字节不会覆盖栈。用上面的 80 字节最小崩溃输入手动测试也会得到 `name length: 63`，但证据日志中的那次运行使用的是 88 字节 payload。
 
-GDB 确认偏移（待 Linux 验证）：
+GDB 确认偏移（`14` 日志已实际执行并记录）：
 
 ```bash
 gdb -q ./build/stack_overflow/vulnerable
@@ -221,8 +221,10 @@ gdb -q ./build/stack_overflow/vulnerable
 (gdb) run < experiments/stack_overflow/gdb/safe_input.txt
 (gdb) p/x $rbp
 (gdb) p/x &name
-(gdb) p/x (char *)$rbp + 8 - (char *)&name    # 预期为 72
+(gdb) p/x (char *)$rbp + 8 - (char *)&name    # 实测 0x48 = 72
 ```
+
+`14` 日志的实际值：`handle_input rbp = 0x7fffffffe550`、`&name = 0x7fffffffe510`、`rbp-&name = 0x40`、`rbp+8-&name = 0x48`；末尾为 `=== GDB_EVIDENCE_OK: stack_frame ===`。这些栈地址是当次运行示例。
 
 如果真实偏移不是 72，把结果记录到研究日志，并用 `--offset` 运行第 5 周的 Exploit；不要为了“凑出 72”去改源码布局。偏移变化本身就值得分析（编译器版本、栈对齐、额外的局部变量等）。
 
@@ -277,15 +279,15 @@ gdb -q ./build/stack_overflow/vulnerable
 |---|---|---|
 | 漏洞版本源码 | `src/stack_overflow/vulnerable.c` | 已就绪 |
 | 修复版本源码 | `src/stack_overflow/fixed.c` | 已就绪 |
-| 编译目标 | `build/stack_overflow/{vulnerable,fixed}` | 待 Linux 构建 |
-| 最小崩溃输入 | `experiments/stack_overflow/gdb/overflow_input.bin` | 已就绪（80 字节：`A*72 + B*8`）；待 Linux 使用 |
-| 偏移与栈帧 GDB 证据 | `experiments/stack_overflow/gdb/{inspect_overflow,inspect_frame}.gdb` | Windows GDB 8.3.1 + MinGW PE 干跑通过（saved-RIP 槽 = `0x4242...`、偏移 `0x48`）；Linux 目标待执行 |
-| 利用与修复验证 | `experiments/stack_overflow/{exploit.py,check_fixed.py}`、`flag.txt` | 已就绪（已核对）；运行待 Linux |
+| 编译目标 | `build/stack_overflow/{vulnerable,fixed}` | Linux 构建已成功（`01-build.log`；vulnerable 有预期的 read 溢出警告） |
+| 最小崩溃输入 | `experiments/stack_overflow/gdb/overflow_input.bin` | 已就绪（80 字节：`A*72 + B*8`）；已在 `13` GDB 日志中使用 |
+| 偏移与栈帧 GDB 证据 | `experiments/stack_overflow/gdb/{inspect_overflow,inspect_frame}.gdb` | Linux sentinel 均 PASS（`13`/`14` 日志；偏移 `0x48`、saved-RIP 槽 `0x4242...`）；Windows PE 干跑为补充 |
+| 利用与修复验证 | `experiments/stack_overflow/{exploit.py,check_fixed.py}`、`flag.txt` | Linux 实测：Exploit 成功（`09`），修复版负向检查 PASS（`10`） |
 
 记录建议：把实际偏移、崩溃时 saved-RIP 槽的值、`$rip`/`$rbp`/`$rsp`、`name` 和 `rbp+8` 的距离、`read` 的返回值、修复版同输入下的行为，全部记入 `research-log.md`；若偏移与 72 不同，以实测为准并在 `reports/` 里说明原因。
 
 ## 11. 下一步
 
-1. 用 GDB 确认偏移（第 4 周：[`week04-gdb-reverse.md`](week04-gdb-reverse.md)）。
-2. 把 `B` 换成 `win` 的地址，并处理栈对齐，完成 ret2win（第 5 周：[`week05-exploit-pwntools.md`](week05-exploit-pwntools.md)）。
-3. 用同一个 payload 回归测试修复版，并讨论“为什么修复版没有被绕过”（第 8 周）。
+1. GDB 偏移与崩溃点已在 Linux 确认（`13`/`14` 日志）；第 4 周可进一步对照 [`week04-gdb-reverse.md`](week04-gdb-reverse.md) 的脚本与手工观察。
+2. ret2win 与修复版回归已完成（`09`/`10` 日志）；见第 5 周 [`week05-exploit-pwntools.md`](week05-exploit-pwntools.md)。
+3. 如果要进一步观察 NUL 终止/`printf` 输出差异，可在 WSL 中手动运行 `Alice` 或其他短输入，把结果与 `fixed` 的 `name length` 对照并记入研究日志。

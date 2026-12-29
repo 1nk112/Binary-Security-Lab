@@ -2,7 +2,7 @@
 
 > **本周研究问题**：Canary、NX、PIE/ASLR、RELRO、FORTIFY 分别防住了什么、漏掉了什么？怎样证明“修复有效”，而不是只证明“这次攻击脚本没成功”？
 >
-> **验证状态**：修复版本源码、编译选项与验证脚本都已就绪，但**保护矩阵、修复版检查与 GDB 证据都还没有在 Linux 上生成（WSL 暂不可用）**。下文的矩阵是依据 `Makefile` 的设计预期；实际结果以 `reports/evidence/linux/summary.txt`、`04-elfscope-security.log`、`10-stack-fixed-check.log`、`12-format-fixed-check.log` 等为准。
+> **验证状态（2026-12-29 更新）**：Linux 全量验证已实际执行：`reports/evidence/linux/summary.txt` 记录 `RESULT: PASS (26 checks passed, 0 failed)`。保护矩阵（`04` 日志）与设计一致；两个 Exploit 均成功（`09`/`11`），两个修复版负向检查均 PASS（`10`/`12`），三个 GDB sentinel 均 PASS（`13`–`15`）。下文的矩阵是 Linux 实测结果，命令与完整输出以 `reports/evidence/linux/` 为准。
 
 ## 1. 两个层次：根因修复与缓解措施
 
@@ -107,7 +107,7 @@
 **在本项目中**：
 
 - `stack_overflow/vulnerable` 使用 `-Wl,-z,norelro`，无 RELRO。
-- 其余加固目标（`stack_overflow/fixed`、`format_string/*`）使用 `-Wl,-z,relro,-z,now`，预期为 Full RELRO。
+- 其余加固目标（`stack_overflow/fixed`、`format_string/*`）使用 `-Wl,-z,relro,-z,now`；`04` 日志实测三者的 RELRO 均为 `full`。
 - 第 6 周的写目标是 `.bss` 中的 `g_authorized`，不是 GOT；所以 **Full RELRO 不能阻止这次格式化字符串攻击**。如果攻击目标是 `printf` 的 GOT 项，Full RELRO 会提高难度，但“不能写 GOT”不等于“整个进程没有可写敏感数据”。
 - `layout_demo` 无 RELRO，仅用于观察地址。
 
@@ -132,9 +132,9 @@
 - `-fno-omit-frame-pointer`（仅在 `-O0` 目标中）：方便调试，不是安全保护。
 - 未纳入本轮交付、但值得在报告中讨论的机制：CET/Shadow Stack（控制流完整性）、CFI、`-D_FORTIFY_SOURCE=3`、seccomp、ASLR 之外的内核保护等。
 
-## 4. 对照矩阵（设计预期，待 Linux 实测）
+## 4. 对照矩阵（Linux 实测）
 
-下表依据 `Makefile` 的编译矩阵设计得出，**必须**与 Linux 上 `elfscope security` 与 `checksec`/`readelf` 的实测结果核对：
+下表为 `04-elfscope-security.log` 的实际结果（由 `01` 日志中的构建参数产生），与 `Makefile` 设计一致：
 
 | 目标 | PIE | NX | Stack Canary | RELRO | FORTIFY | 可执行栈 |
 |---|---|---|---|---|---|---|
@@ -144,22 +144,22 @@
 | `build/format_string/fixed` | enabled | enabled | enabled | full | enabled | no |
 | `build/memory_layout/layout_demo` | disabled | enabled | disabled | none | disabled | no |
 
-预期 `compare` 的“关键差异”：
+`compare` 的 Linux 实测“关键差异”（`05`/`06` 日志）：
 
-- `stack_overflow/vulnerable` vs `fixed`：`Type`（EXEC→DYN）、解释器、PIE、NX、Canary、RELRO、FORTIFY、Build ID 等多处不同。
-- `format_string/vulnerable` vs `fixed`：PIE/NX/Canary/RELRO 相同，**FORTIFY disabled→enabled**，依赖库相同；这是“保护机制不是格式化字符串修复”的直接对照。
+- `stack_overflow/vulnerable` vs `fixed`：`Type`（ET_EXEC→ET_DYN）、`Entry`、Build ID、PIE、NX、Canary、RELRO、FORTIFY、BIND_NOW、可执行栈等多处不同；两者都有解释器（vulnerable 也是动态链接的 ET_EXEC），依赖库同为 `libc.so.6`。
+- `format_string/vulnerable` vs `fixed`：PIE/NX/Canary/RELRO 相同（均为 enabled/full），**FORTIFY disabled→enabled**，依赖库相同；`Entry` 与 Build ID 不同。这是“保护机制不是格式化字符串修复”的直接对照。
 
-> 表中的 `FORTIFY=enabled` 依赖 `_chk` 符号的启发式结果；若 Linux 实测某目标的 FORTIFY 显示 disabled，请先看优化是否把调用折叠、源码是否真的需要 fortify 的调用，再在报告中解释；不要为了“全绿”改结论。
+> 表中的 `FORTIFY=enabled` 依赖 `_chk` 符号的启发式结果；本次实测 `stack_overflow/fixed` 与 `format_string/fixed` 均检测到 `__printf_chk`。若重新构建后某目标显示 disabled，请先看优化是否把调用折叠、源码是否真的需要 fortify 的调用，再在报告中解释；不要为了“全绿”改结论。
 
 ## 5. 攻击 × 保护的对应关系
 
 | 攻击路径 | 本项目中受哪层影响 | 结果 |
 |---|---|---|
-| 栈溢出覆写返回地址（非 PIE、无 Canary 的 vulnerable） | 未启用 Canary/PIE | 第 5 周设计为成功：ret2win |
-| 同一 payload 打到 `stack_overflow/fixed` | `fgets` 截断（根因）；PIE/Canary 为后备 | 设计为无效：无法覆盖 saved RIP |
+| 栈溢出覆写返回地址（非 PIE、无 Canary 的 vulnerable） | 未启用 Canary/PIE | **实测成功**：ret2win（`09`） |
+| 同一 payload 打到 `stack_overflow/fixed` | `fgets` 截断（根因）；PIE/Canary 为后备 | **实测无效**：`name length=63`，exit 0，无劫持（`10`） |
 | 直接跳到固定 `win` 地址（若只有 NX 开启） | NX 不阻止 ret2win | 仍可能成功；NX 只阻止执行栈上代码 |
 | 栈上注入 shellcode | NX（fixed/layout/format）；vulnerable 的 execstack 允许 | 本项目不交付 shellcode 利用；vulnerable 的可执行栈仅为扩展教学保留 |
-| 读取/写入 `g_authorized` | Canary/NX/RELRO 不覆盖；FORTIFY 可能阻止 `%n`（若开启） | `format_string/vulnerable` 设计为成功；`fixed` 根因修复 |
+| 读取/写入 `g_authorized` | Canary/NX/RELRO 不覆盖；FORTIFY 可能阻止 `%n`（若开启） | **实测成功**：`format_string/vulnerable` 走授权分支（`11`）；`fixed` 两个 probe 仅回显（`12`） |
 | 覆盖 GOT | Full RELRO（fixed/format） | 本项目未实现 GOT 覆盖；完整 RELRO 是额外保护 |
 | 依赖 `win` 是 PIE 地址 | PIE + ASLR（fixed） | 无泄露时写死地址不可行 |
 
@@ -177,14 +177,14 @@
 
 本项目的实现方式：
 
-| 验证项 | 命令/文件 | 预期判定 |
+| 验证项 | 命令/文件 | 判定标准与 Linux 实测 |
 |---|---|---|
-| 栈溢出 Exploit 成功 | `.venv/bin/python experiments/stack_overflow/exploit.py` | 输出含 `WIN` 标记、`PWNED_BY_RET2WIN`、flag；返回 0 |
-| 同一 payload 对修复版 | `.venv/bin/python experiments/stack_overflow/check_fixed.py` | 退出码 0；不出现 `WIN`/`PWNED_BY_RET2WIN`/`flag.txt` 中的 flag；输出含 `Hello,`；若给出 `(name length: N bytes)` 则 N ≤ 63；返回 0 |
-| 格式化字符串 Exploit 成功 | `.venv/bin/python experiments/format_string/exploit.py` | 泄露验证成功；`[+] Access granted.` 从第 4920 字节开始；输出 flag；返回 0 |
-| 两个 payload（`%1$p`、`%4919c%1$hn`）对格式化字符串修复版 | `.venv/bin/python experiments/format_string/check_fixed.py` | 两个 payload 都只作为数据被逐字回显；输出含 `Access denied.`；不出现 `[+] Access granted.`/`Access granted`/`flag.txt` 中的 flag；进程正常退出；返回 0 |
-| 保护机制对比 | `elfscope security/compare` | 显示预期差异；与 `readelf` 交叉验证 |
-| 全流程 | `bash scripts/verify_linux.sh` | 输出 `RESULT: PASS`，`reports/evidence/linux/summary.txt` 记录通过项 |
+| 栈溢出 Exploit 成功 | `.venv/bin/python experiments/stack_overflow/exploit.py` | 判定：输出含 WIN 标记、`PWNED_BY_RET2WIN`、flag；返回 0。**实测（`09`）**：WIN、`PWNED_BY_RET2WIN`、`uid=1000(yzm)`、flag，exit 0 |
+| 同一 payload 对修复版 | `.venv/bin/python experiments/stack_overflow/check_fixed.py` | 判定：退出码 0；不出现 `WIN`/`PWNED_BY_RET2WIN`/`flag.txt` 中的 flag；输出含 `Hello,`；若给出 `(name length: N bytes)` 则 N ≤ 63。**实测（`10`）**：`name length=63 bytes`，exit 0，PASS |
+| 格式化字符串 Exploit 成功 | `.venv/bin/python experiments/format_string/exploit.py` | 判定：泄露验证成功；`[+] Access granted.` 从第 4920 字节开始；输出 flag；返回 0。**实测（`11`）**：泄露与 `/proc/maps` 一致、grant 起始 4920、flag、exit 0 |
+| 两个 payload（`%1$p`、`%4919c%1$hn`）对格式化字符串修复版 | `.venv/bin/python experiments/format_string/check_fixed.py` | 判定：两个 payload 都只作为数据被逐字回显；输出含 `Access denied.`；不出现 `[+] Access granted.`/`Access granted`/`flag.txt` 中的 flag；进程正常退出；返回 0。**实测（`12`）**：`length=4` / `length=11`、仅 `Access denied`、exit 0、PASS |
+| 保护机制对比 | `elfscope security/compare` | 判定：显示预期差异；与 `readelf` 交叉验证。**实测**：矩阵与设计一致（`04`）；compare 差异见第 4 节（`05`/`06`）。`readelf` 输出未单独留档 |
+| 全流程 | `bash scripts/verify_linux.sh` | 判定：输出 `RESULT: PASS`，`reports/evidence/linux/summary.txt` 记录通过项。**实测**：`passed 26 / failed 0`，`RESULT: PASS (26 checks passed, 0 failed)` |
 
 **“正常退出”很重要**：如果修复版虽然没被拿到 shell，却因为 Canary 检测失败而输出 `*** stack smashing detected ***` 并 abort，说明有界输入修复本身没有生效，不能算“修复成功”。`check_fixed.py` 的设计目标是确认“没有劫持”且“进程正常退出”；实际判定逻辑以脚本为准。
 
@@ -214,7 +214,7 @@ readelf -dW build/stack_overflow/fixed | grep -E 'BIND_NOW|FLAGS'
 readelf -sW build/stack_overflow/fixed | grep -E '__stack_chk|__printf_chk|__fgets_chk'
 ```
 
-> 以上命令均**待 Linux 执行**；`sed` 行号以当前源码为准，若文件改动请用关键词检索（如 `fgets`、`printf("%s"`）。
+> 以上为静态复查/手动核对命令；`elfscope security` 与 `verify_linux.sh` 已在 Linux 上实际执行（`04`/`01` 日志），`readelf`/`sed`/`make -n` 的终端输出未在本轮证据中单独留档，可手动重跑。`sed` 行号以当前源码为准，若文件改动请用关键词检索（如 `fgets`、`printf("%s"`）。
 
 ### 变体实验（可选，报告中作为讨论）
 
@@ -238,7 +238,7 @@ readelf -sW build/stack_overflow/fixed | grep -E '__stack_chk|__printf_chk|__fge
 - 全部实验对象都在本仓库内，以本地进程运行；不针对真实服务、第三方软件或他人机器。
 - `stack_overflow/vulnerable` 的可执行栈/无 PIE/无 Canary 是为教学刻意关闭的保护，不得用于生产。
 - 本地 flag 是教学占位符；拿到 shell 只用于验证控制流，不含提权、持久化、横向移动或外传。
-- 报告和笔记中不伪造运行结果；所有“预期”在 Linux 验证后都应被真实证据替换或解释。
+- 报告和笔记中不伪造运行结果；核心“预期”已由 2026-12-29 的 Linux 证据核对；未执行的扩展（多次 ASLR 对照、变体构建、PNG 截图、GitHub Actions 远程运行）仍明确标注为未执行。
 
 ## 9. 自测题
 
@@ -297,21 +297,21 @@ glibc 的 FORTIFY 化 `printf`/`vprintf` 在格式串可写时可能拒绝 `%n`�
 | 栈溢出漏洞/修复 | `src/stack_overflow/{vulnerable,fixed}.c` | 已就绪 |
 | 格式化字符串漏洞/修复 | `src/format_string/{vulnerable,fixed}.c` | 已就绪 |
 | 内存布局演示 | `src/memory_layout/layout_demo.c` | 已就绪 |
-| Exploit / 修复检查 | `experiments/{stack_overflow,format_string}/{exploit.py,check_fixed.py}` | 已落盘（均已核对）；待 Linux 运行 |
-| GDB 脚本与输入 | `experiments/{stack_overflow,format_string}/gdb/` | 已就绪；Windows GDB 8.3.1 + MinGW PE 干跑：栈溢出/栈帧两脚本 sentinel 通过，格式化字符串脚本因 Windows x64 `va_list` 布局不同无 sentinel；**Linux 目标待执行** |
-| ELF 分析工具 | `tools/elfscope/`、`tools/run_elfscope.py`、`tests/` | 已实现；Windows 结果以证据文件为准；Linux 待验证 |
-| 保护机制/修复矩阵 | 本笔记、`reports/evidence/linux/` | 设计已写；**实测待 Linux** |
-| 正式研究报告 | `reports/research-report.md`、`reports/stack-overflow-analysis.md`、`reports/format-string-analysis.md`、`reports/mitigation-analysis.md` | 均已落盘；Linux 实测后需用真实证据回填 |
-| 环境与验证 | `scripts/env_check.sh`、`scripts/setup_linux.sh`、`scripts/verify_linux.sh`、`MANUAL_VERIFICATION.md` | 脚本就绪；待 WSL 执行 |
-| 证据 | `reports/evidence/windows-tool-verification.txt`、`reports/evidence/windows-gdb-pe-dryrun.txt`、`reports/evidence/windows-c-syntax-check.txt`、`reports/evidence/day01-environment.txt`、`reports/evidence/linux/` | Windows 证据已落盘（ELFScope 35 个测试 + 真实样本 CLI；GDB PE 干跑；5 个 C 文件的语法检查）；`day01-environment.txt` 与 Linux 日志待生成 |
-| 截图 | `screenshots/` | 可选；尚无真实截图，不伪造 |
+| Exploit / 修复检查 | `experiments/{stack_overflow,format_string}/{exploit.py,check_fixed.py}` | Linux 实测：两个 Exploit 成功（`09`/`11`），两个修复版检查 PASS（`10`/`12`） |
+| GDB 脚本与输入 | `experiments/{stack_overflow,format_string}/gdb/` | Linux 三个 sentinel 均 PASS（`13`–`15`）；Windows PE 干跑为补充（格式脚本因 ABI 差异无 sentinel） |
+| ELF 分析工具 | `tools/elfscope/`、`tools/run_elfscope.py`、`tests/` | Linux 35 个 unittest OK（`02`）与真实目标输出（`03`–`07`）；Windows 结果另见证据文件 |
+| 保护机制/修复矩阵 | 本笔记、`reports/evidence/linux/` | Linux 实测矩阵与设计一致（`04`） |
+| 正式研究报告 | `reports/research-report.md`、`reports/stack-overflow-analysis.md`、`reports/format-string-analysis.md`、`reports/mitigation-analysis.md` | 均已落盘，并已按 2026-12-29 Linux 证据更新（含 26 项 PASS） |
+| 环境与验证 | `scripts/env_check.sh`、`scripts/setup_linux.sh`、`scripts/verify_linux.sh`、`MANUAL_VERIFICATION.md` | 已在 WSL 实际执行；`env_check` 输出见 `00` 日志；`pwntools` 版本检查 bug 已修正 |
+| 证据 | `reports/evidence/windows-tool-verification.txt`、`windows-gdb-pe-dryrun.txt`、`windows-c-syntax-check.txt`、`day01-environment.txt`、`linux/00`–`15` 日志与 `summary.txt` | Linux 证据已生成（`passed 26 / failed 0`）；Windows 证据为补充 |
+| 截图 | `screenshots/` | 可选；**仍无真实 PNG**，不伪造 |
 
-WSL 恢复后的最终回归顺序：
+最终的 Linux 回归顺序（已在 2026-12-29 执行）：
 
 ```bash
 # 1. 环境
 bash scripts/env_check.sh
-# 2. 可选：安装缺失依赖
+# 2. 可选：安装缺失依赖（本次环境已齐全；仅在需要时）
 bash scripts/setup_linux.sh --apt   # 仅缺系统包时
 bash scripts/setup_linux.sh
 # 3. 一键验证（构建 + 工具测试 + 分析 + Exploit + 修复检查 + GDB）
@@ -320,7 +320,7 @@ bash scripts/verify_linux.sh
 cat reports/evidence/linux/summary.txt
 ```
 
-完成标准（见 `MANUAL_VERIFICATION.md` 第 8 节）：`RESULT: PASS`、`summary.txt` 与各步日志、两个 Exploit 出现预期标记、两个修复版未被劫持、GDB 证据齐全；随后把报告中“待 Linux 验证”的标记更新为真实结果。
+完成标准（见 `MANUAL_VERIFICATION.md` 第 8 节）：`RESULT: PASS`、`summary.txt` 与各步日志、两个 Exploit 出现预期标记、两个修复版未被劫持、GDB 证据齐全。**本次结果：`passed 26 / failed 0`，`RESULT: PASS (26 checks passed, 0 failed)`**；报告中的 Linux 状态已更新为真实结果。后续若重跑，仍以新的 `summary.txt` 与日志为准。
 
 ## 11. 结语
 
@@ -340,4 +340,4 @@ cat reports/evidence/linux/summary.txt
 5. 用可复现的对照验证修复；
 6. 清楚说明边界、局限和待验证项。
 
-当前要做的最后一步，是在 WSL 恢复后运行验证并回填证据。在此之前，请保持本笔记与报告中的“待 Linux 验证”标记，不要用推测替代结果。
+Linux 动态验证与证据回填已于 2026-12-29 完成：`RESULT: PASS (26 checks passed, 0 failed)`，保护矩阵、两个 Exploit、两个修复版负向检查与三个 GDB sentinel 均已实测。仍应保持的诚实边界是：**一次运行**的结果不等同于所有环境；负向检查只证明给定 payload 未成功；Windows PE 证据只是补充；截图 PNG 与 GitHub Actions 远程运行尚未完成。后续回归请用新的 `reports/evidence/linux/` 日志替换旧结果，不要用推测替代实测。

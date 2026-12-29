@@ -1,13 +1,13 @@
 # 格式化字符串漏洞实验分析
 
-**日期**：2026-12-28  
+**日期**：2026-12-29（Linux 实测回填版）
 **关联文件**：[`src/format_string/vulnerable.c`](../src/format_string/vulnerable.c)、[`src/format_string/fixed.c`](../src/format_string/fixed.c)、[`experiments/format_string/`](../experiments/format_string/)
 
 > **验证状态（必读）**
 >
-> - **Linux 目标编译、exploit、`check_fixed.py` 和 Linux GDB 断言尚未执行**。本报告中的“预期输出/预期偏移/预期 sentinel”均为设计目标与判定标准。
-> - 已在 **Windows PE** 上用 TDM-GCC 9.2.0 临时构建漏洞版，并用 Windows GDB 8.3.1 运行 `inspect_vprintf.gdb`：脚本停在 `show_banner`，`fmt` 与 `input` 地址相同；随后在 `ap[0].gp_offset` 处因 MinGW 的 `va_list` 是 `char *` 而失败，退出码 1，**没有 sentinel**。这是 ABI 不匹配的预期结果，**不能据此声称格式串 GDB 断言已通过**。详见 [`reports/evidence/windows-gdb-pe-dryrun.txt`](evidence/windows-gdb-pe-dryrun.txt)。
-> - Windows 上未运行 `exploit.py` / `check_fixed.py`（没有 Linux 目标）。
+> - **Linux 目标已实测（2026-12-29，WSL2 Ubuntu 24.04.5 / GCC 13.3.0 / glibc 2.39 / GDB 15.1），全部通过**：构建、格式化字符串 exploit、`check_fixed.py`、Linux GDB `va_list` 断言。证据：[`11-format-exploit.log`](evidence/linux/11-format-exploit.log)、[`12-format-fixed-check.log`](evidence/linux/12-format-fixed-check.log)、[`15-gdb-format.log`](evidence/linux/15-gdb-format.log)。一键验证总结果：**26 checks passed, 0 failed**（[`summary.txt`](evidence/linux/summary.txt)）。
+> - 补充性的 **Windows PE** 结果仍保留：`inspect_vprintf.gdb` 停在 `show_banner`，`fmt` 与 `input` 地址相同；随后在 `ap[0].gp_offset` 处因 MinGW 的 `va_list` 是 `char *` 而失败、退出码 1、**没有 sentinel**。这是 ABI 不匹配的预期结果，**不能据此声称格式串 GDB 断言已通过**；Linux 的通过结论见 [`15`](evidence/linux/15-gdb-format.log)。Windows PE 证据：[`reports/evidence/windows-gdb-pe-dryrun.txt`](evidence/windows-gdb-pe-dryrun.txt)。
+> - Windows 上未运行 `exploit.py` / `check_fixed.py` 的完整路径（没有 Linux 目标）；这些由 Linux 实测覆盖。
 
 ---
 
@@ -74,7 +74,7 @@ int main(void)
 - `va_start` 后，`fmt` 已被消耗，第一个 variadic 参数是 `&g_authorized`；
 - 在 GDB 脚本中，`show_banner` 的 `va_list` 里 `gp_offset` 预期为 8，`reg_save_area + gp_offset` 指向第一个 variadic 参数槽，即 `&g_authorized`。
 
-Windows PE 烟雾测试中，脚本确实在 `show_banner` 处看到 `fmt` 与 `input` 地址相同，但因为 MinGW 的 `va_list` 实现不同，`ap[0].gp_offset` 断言无法执行。Linux 上该断言仍需真实运行验证。
+**2026-12-29 Linux 实测**：GDB 在 `*vprintf` 处确认 `fmt` 等于 `main` 的 `input` 地址；`ap` 的 `gp_offset=0x8`、`fp_offset=0x30`，首个 variadic 参数（`reg_save_area + gp_offset`）等于 `&g_authorized = 0x555555558030`，sentinel 出现（[`15-gdb-format.log`](evidence/linux/15-gdb-format.log)）。Windows PE 上脚本也停在 `show_banner` 并看到 `fmt == &input`，但因 MinGW 的 `va_list` 实现不同，无法执行 `ap[0].gp_offset` 断言。
 
 ### 3.2 为什么 `%1$p` 能泄露地址
 
@@ -128,7 +128,7 @@ C 标准中 `%n` 写入 int（4 字节），`%hn` 写入 short（2 字节），`
 - 如果换用其他 libc/架构，参数绑定、`va_list` 布局或 `%hn` 行为可能不同；
 - 所以实验文档要求只在本项目/glibc x86-64 环境使用该 payload，并用实际运行结果（成功 marker + 字节位置检查）验证，而不是把它当作通用绕过技术。
 
-源码参考：glibc `stdio-common/printf-parsemb.c` 与 `stdio-common/vfprintf-internal.c`（见第 9 节链接）。本项目的静态结论来自这些实现的分析；真正的运行验证仍待 Linux 执行。
+源码参考：glibc `stdio-common/printf-parsemb.c` 与 `stdio-common/vfprintf-internal.c`（见第 11 节链接）。本项目的静态结论来自这些实现的分析；**2026-12-29 Linux/glibc 2.39 实测**确认该混用在本目标上按预期工作（`[+] Access granted.` 从字节 4920 开始，见 [`11`](evidence/linux/11-format-exploit.log)），但这不改变其 POSIX 未定义、非可移植的性质。
 
 ### 4.4 为什么 FORTIFY 必须关闭（漏洞版）
 
@@ -174,24 +174,25 @@ glibc 的 FORTIFY 版本（`__printf_chk`/`__vprintf_chk` 等）在运行时可�
 
 脚本从 `experiments/format_string/flag.txt` 读取期望 flag（与 `vulnerable.c` 中的占位符一致），避免在代码里硬编码两份。失败时打印目标输出片段、退出码，并提示重建/GDB 检查；不会把“没有看到失败”当作成功。成功时输出 `[+] FLAG` 和 `[+] SUCCESS`，退出 0。
 
-### 6.3 预期输出（待 Linux 实测）
+### 6.3 实际输出（Linux，2026-12-29，[`11`](evidence/linux/11-format-exploit.log)）
 
-预期顺序（非实际结果）：
+关键行（地址是本次 ASLR 示例，每次运行不同）：
 
 ```text
-[*] run 1/2: leak %1$p and verify the PIE base
-[*] %1$p leaked               : 0x... 
-[*] ELF g_authorized offset   : 0x...
-[*] PIE base = leak - offset  : 0x...
+[*] %1$p leaked               : 0x63249763b030
+[*] ELF g_authorized offset   : 0x4030
+[*] PIE base = leak - offset  : 0x632497637000
 [+] PIE base is page-aligned and its low 12 bits agree with the ELF symbol offset.
-...
-[*] run 2/2: write 0x1337 via %4919c%1$hn
-...
+[*] /proc mapping base        : 0x632497637000
+[+] /proc/<pid>/maps cross-check agrees with the leaked PIE base.
+[*] %4919c printed exactly 4919 (0x1337) bytes before putchar('\n').
+[*] %1$hn therefore stored 0x1337 in g_authorized; '[+] Access granted.' begins at byte 4920.
+[+] Access granted.
+FLAG{format_string_lab_local_only}
 [+] SUCCESS: controlled write to g_authorized succeeded and the format_string lab flag was read.
-[+] FLAG: FLAG{format_string_lab_local_only}
 ```
 
-实际值（地址、`/proc` 是否可用、输出长度）以 `reports/evidence/linux/11-format-exploit.log` 为准。
+进程退出码 0。完整输出、`/proc` 是否可用等以 `reports/evidence/linux/11-format-exploit.log` 为准。
 
 ## 7. 修复版与负向验证
 
@@ -204,17 +205,17 @@ puts("[-] Access denied.");
 
 - 输入只作为 `%s` 参数，永远不会被解释为格式；
 - 格式串是字面量，编译期可检查；
-- 输出 `strlen(input)` 以保留一个真实的多转换 `printf` 调用，避免 GCC 在 `-O2` 下把 `"%s\n"` 折叠成 `puts`，从而让 FORTIFY 的 `__printf_chk` 可在产物中被观察到（Linux 上待确认）；
+- 输出 `strlen(input)` 以保留一个真实的多转换 `printf` 调用，避免 GCC 在 `-O2` 下把 `"%s\n"` 折叠成 `puts`，从而让 FORTIFY 的 `__printf_chk` 可在产物中被观察到（Linux 实测已检测到，见 [`04-elfscope-security.log`](evidence/linux/04-elfscope-security.log)）；
 - 没有变参 banner，也没有给用户可达的授权指针。
 
 `check_fixed.py`（仅标准库，不需要 pwntools）发送两个 probe：
 
-| probe | 输入 | 期望 |
+| probe | 输入 | 实际结果（2026-12-29，[`12`](evidence/linux/12-format-fixed-check.log)） |
 |---|---|---|
-| leak probe | `%1$p` | 被逐字回显为 `You said: %1$p (length=4)`；输出 `Access denied`；无 grant、无 flag；退出 0 |
-| write probe | `%4919c%1$hn` | 被逐字回显为普通文本；输出 `Access denied`；无 grant、无 flag；退出 0 |
+| leak probe | `%1$p` | 被逐字回显为 `You said: %1$p (length=4)`；输出 `[-] Access denied.`；无 grant、无 flag；退出 0 |
+| write probe | `%4919c%1$hn` | 被逐字回显为 `You said: %4919c%1$hn (length=11)`；输出 `[-] Access denied.`；无 grant、无 flag；退出 0 |
 
-脚本还检查：有界超时、退出码为 0、输出包含 `You said:` 与 payload 原文、`DENIED` 行存在、没有任何 `Access granted`/grant line/flag。只有全部通过才打印 PASS，退出 0。它验证的是“修复版不会把这两个 payload 当格式串/不会走授权路径”，而不是“没有其他漏洞”。
+脚本还检查：有界超时、退出码为 0、输出包含 `You said:` 与 payload 原文、`DENIED` 行存在、没有任何 `Access granted`/grant line/flag。只有全部通过才打印 PASS，退出 0；Linux 实际运行输出 `[+] PASS`。它验证的是“修复版不会把这两个 payload 当格式串/不会走授权路径”，而不是“没有其他漏洞”。
 
 ## 8. GDB 断言
 
@@ -234,19 +235,19 @@ puts("[-] Access denied.");
 
 否则 `quit 1`。脚本还打印 `ap[0].gp_offset`、`fp_offset`、`overflow_arg_area`、`reg_save_area` 等，便于人工核对 SysV 布局。
 
-在 Windows PE 上，脚本能停在 `show_banner` 并确认 `fmt` 与 `input` 地址相同，但随后因 MinGW 的 `va_list` 是 `char *` 而在 `ap[0].gp_offset` 处出错，退出码 1，无 sentinel。Linux 上 `va_list` 为 SysV 的寄存器保存区结构，必须重新运行；在 Linux 上未出现 sentinel 之前，不能声称该断言通过。
+在 Windows PE 上，脚本能停在 `show_banner` 并确认 `fmt` 与 `input` 地址相同，但随后因 MinGW 的 `va_list` 是 `char *` 而在 `ap[0].gp_offset` 处出错，退出码 1，无 sentinel。**2026-12-29 Linux 实测**：SysV `va_list` 断言完整执行，`gp_offset=0x8`、`fp_offset=0x30`，首变参 `0x555555558030 == &g_authorized`，sentinel 出现（[`15`](evidence/linux/15-gdb-format.log)）；Windows PE 的失败仅作为 ABI 差异记录，不代表 Linux 断言失败。
 
 ## 9. 运行与判定清单
 
-| 步骤 | 命令（仓库根目录，Linux） | 成功判定 |
+| 步骤 | 命令（仓库根目录，Linux） | 实际结果（2026-12-29） |
 |---|---|---|
 | 构建 | `make clean all` | 退出 0，生成 `build/format_string/{vulnerable,fixed}` |
-| exploit | `.venv/bin/python experiments/format_string/exploit.py` | `[+] Access granted.`、flag、`[+] SUCCESS`；退出 0 |
-| 修复版检查 | `.venv/bin/python experiments/format_string/check_fixed.py` | 两个 probe 均 PASS；退出 0 |
-| GDB | `gdb -q -batch -x experiments/format_string/gdb/inspect_vprintf.gdb --args build/format_string/vulnerable` | sentinel `GDB_EVIDENCE_OK: format_string` |
-| 一键验证 | `bash scripts/verify_linux.sh` | 步骤 11/12/15 通过；`RESULT: PASS` |
+| exploit | `.venv/bin/python experiments/format_string/exploit.py` | leak + `/proc` 交叉核对成功；`[+] Access granted.` 从字节 4920 开始、flag、`[+] SUCCESS`；退出 0（[`11`](evidence/linux/11-format-exploit.log)） |
+| 修复版检查 | `.venv/bin/python experiments/format_string/check_fixed.py` | 两个 probe 均 PASS（length=4 / 11）、Access denied、无 flag；退出 0（[`12`](evidence/linux/12-format-fixed-check.log)） |
+| GDB | `gdb -q -batch -x experiments/format_string/gdb/inspect_vprintf.gdb --args build/format_string/vulnerable` | sentinel `GDB_EVIDENCE_OK: format_string`（[`15`](evidence/linux/15-gdb-format.log)） |
+| 一键验证 | `bash scripts/verify_linux.sh` | 步骤 11/12/15 通过；总结果 `RESULT: PASS (26 check(s) passed)`（[`summary.txt`](evidence/linux/summary.txt)） |
 
-> 尚未执行；结果以 `reports/evidence/linux/` 为准。
+> 以上为 2026-12-29 Linux 实测结果；环境见 [`00-environment.log`](evidence/linux/00-environment.log)。
 
 ## 10. 边界、限制与后续工作
 
@@ -254,7 +255,8 @@ puts("[-] Access denied.");
 - **glibc/x86-64 特定**：变参寄存器保存区、`%hn` 与 `unsigned long *` 的类型混用、positional/non-positional 混用都依赖实现。换 libc/架构必须重新验证。
 - **未做 canary/libc 泄露**：本实验不需要；这不意味着格式串不能用于泄露 canary 或绕过 PIE 之外的机制。
 - **未覆盖**：远程服务、ASLR 概率绕过、`%s` 任意读、堆/栈多目标写、其他 glibc 版本、FORTIFY 开启后 `%n` 的规避等。
-- **证据待补**：Linux 运行、GDB sentinel、`check_fixed` 实际输出。Windows PE 结果只能证明脚本命令/断点在 GDB 上可解析到某一步，不能替代 Linux。
+- **已完成验证（2026-12-29）**：Linux 上的 exploit、`check_fixed`、GDB sentinel 全部通过（[`11`](evidence/linux/11-format-exploit.log)、[`12`](evidence/linux/12-format-fixed-check.log)、[`15`](evidence/linux/15-gdb-format.log)）；Windows PE 结果只保留为补充，不能替代 Linux。
+- **仍可补充（非核心）**：截图采集、GitHub Actions 远程运行、不同 glibc/编译器版本的对照；`check_fixed` 只对给定 payload 做了负向检查。
 - **扩展方向**：用 `pwntools.fmtstr_payload` 做多字节写；将目标地址放在 `input` 缓冲区中并构造栈参数；比较不同 glibc 版本的 `%n` 保护；研究 `-D_FORTIFY_SOURCE=2` 对 `%n` 的实际报错与可用性。
 - **安全边界**：同其他实验，仅本地自建目标、flag 为占位符；不得用于未授权系统。
 

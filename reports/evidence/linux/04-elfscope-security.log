@@ -1,0 +1,86 @@
+# ELFScope security summary
+
+| File | PIE | NX | Canary | RELRO | FORTIFY | Stripped |
+|---|---|---|---|---|---|---|
+| `build/stack_overflow/vulnerable` | disabled | disabled | disabled | none | disabled | no |
+| `build/stack_overflow/fixed` | enabled | enabled | enabled | full | enabled | no |
+| `build/format_string/vulnerable` | enabled | enabled | enabled | full | disabled | no |
+| `build/format_string/fixed` | enabled | enabled | enabled | full | enabled | no |
+| `build/memory_layout/layout_demo` | disabled | enabled | disabled | none | disabled | no |
+
+## Evidence
+
+### `build/stack_overflow/vulnerable`
+
+- **PIE**: `disabled` — e_type is ET_EXEC
+- **NX**: `disabled` — PT_GNU_STACK has PF_X
+- **Stack Canary**: `disabled` — no __stack_chk_fail/__stack_chk_guard symbol found
+- **RELRO**: `none` — no PT_GNU_RELRO segment
+- **FORTIFY**: `disabled` — no __*_chk symbols found (heuristic)
+- **Stripped**: `no` — SHT_SYMTAB section present
+- **BIND_NOW**: `no` — lazy binding (no BIND_NOW)
+- **Executable stack**: `yes` — PT_GNU_STACK has PF_X
+- **RPATH**: `none` — DT_RPATH absent
+- **RUNPATH**: `none` — DT_RUNPATH absent
+- **TEXTREL**: `disabled` — no text relocations
+- **W+X segment**: `none` — no W+X PT_LOAD segment
+
+### `build/stack_overflow/fixed`
+
+- **PIE**: `enabled` — ET_DYN + PT_INTERP + DF_1_PIE
+- **NX**: `enabled` — PT_GNU_STACK lacks PF_X
+- **Stack Canary**: `enabled` — symbols: __stack_chk_fail
+- **RELRO**: `full` — PT_GNU_RELRO + BIND_NOW
+- **FORTIFY**: `enabled` — fortified symbols: __printf_chk
+- **Stripped**: `no` — SHT_SYMTAB section present
+- **BIND_NOW**: `yes` — DT_BIND_NOW/DT_FLAGS NOW present
+- **Executable stack**: `no` — PT_GNU_STACK lacks PF_X
+- **RPATH**: `none` — DT_RPATH absent
+- **RUNPATH**: `none` — DT_RUNPATH absent
+- **TEXTREL**: `disabled` — no text relocations
+- **W+X segment**: `none` — no W+X PT_LOAD segment
+
+### `build/format_string/vulnerable`
+
+- **PIE**: `enabled` — ET_DYN + PT_INTERP + DF_1_PIE
+- **NX**: `enabled` — PT_GNU_STACK lacks PF_X
+- **Stack Canary**: `enabled` — symbols: __stack_chk_fail
+- **RELRO**: `full` — PT_GNU_RELRO + BIND_NOW
+- **FORTIFY**: `disabled` — no __*_chk symbols found (heuristic)
+- **Stripped**: `no` — SHT_SYMTAB section present
+- **BIND_NOW**: `yes` — DT_BIND_NOW/DT_FLAGS NOW present
+- **Executable stack**: `no` — PT_GNU_STACK lacks PF_X
+- **RPATH**: `none` — DT_RPATH absent
+- **RUNPATH**: `none` — DT_RUNPATH absent
+- **TEXTREL**: `disabled` — no text relocations
+- **W+X segment**: `none` — no W+X PT_LOAD segment
+
+### `build/format_string/fixed`
+
+- **PIE**: `enabled` — ET_DYN + PT_INTERP + DF_1_PIE
+- **NX**: `enabled` — PT_GNU_STACK lacks PF_X
+- **Stack Canary**: `enabled` — symbols: __stack_chk_fail
+- **RELRO**: `full` — PT_GNU_RELRO + BIND_NOW
+- **FORTIFY**: `enabled` — fortified symbols: __printf_chk
+- **Stripped**: `no` — SHT_SYMTAB section present
+- **BIND_NOW**: `yes` — DT_BIND_NOW/DT_FLAGS NOW present
+- **Executable stack**: `no` — PT_GNU_STACK lacks PF_X
+- **RPATH**: `none` — DT_RPATH absent
+- **RUNPATH**: `none` — DT_RUNPATH absent
+- **TEXTREL**: `disabled` — no text relocations
+- **W+X segment**: `none` — no W+X PT_LOAD segment
+
+### `build/memory_layout/layout_demo`
+
+- **PIE**: `disabled` — e_type is ET_EXEC
+- **NX**: `enabled` — PT_GNU_STACK lacks PF_X
+- **Stack Canary**: `disabled` — no __stack_chk_fail/__stack_chk_guard symbol found
+- **RELRO**: `none` — no PT_GNU_RELRO segment
+- **FORTIFY**: `disabled` — no __*_chk symbols found (heuristic)
+- **Stripped**: `no` — SHT_SYMTAB section present
+- **BIND_NOW**: `no` — lazy binding (no BIND_NOW)
+- **Executable stack**: `no` — PT_GNU_STACK lacks PF_X
+- **RPATH**: `none` — DT_RPATH absent
+- **RUNPATH**: `none` — DT_RUNPATH absent
+- **TEXTREL**: `disabled` — no text relocations
+- **W+X segment**: `none` — no W+X PT_LOAD segment
